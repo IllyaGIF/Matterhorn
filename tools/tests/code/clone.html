@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Structured clone and geometry objects</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+test(() => {
+    const error = new RangeError("far", { cause: { a: 1 } });
+    const copy = structuredClone(error);
+    assert_true(copy instanceof RangeError);
+    assert_equals(copy.message, "far");
+    assert_false(Object.hasOwn(structuredClone(new Error()), "message"));
+    const exception = structuredClone(new DOMException("text", "AbortError"));
+    assert_true(exception instanceof DOMException);
+    assert_equals(exception.name, "AbortError");
+}, "Errors keep their type");
+test(() => {
+    const rect = structuredClone(new DOMRect(1, 2, 3, 4));
+    assert_true(rect instanceof DOMRect);
+    assert_equals(rect.right, 4);
+    assert_equals(structuredClone(new DOMPoint(1, 2)).y, 2);
+    assert_equals(structuredClone(new DOMMatrix([1, 0, 0, 1, 5, 6])).e, 5);
+    const image = new ImageData(new Uint8ClampedArray([1, 2, 3, 4]), 1);
+    assert_array_equals(structuredClone(image).data, [1, 2, 3, 4]);
+}, "Geometry objects and image data are copied");
+test(() => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const other = frame.contentWindow;
+    assert_equals(structuredClone(new other.Map([[1, 2]])).get(1), 2);
+    assert_equals(structuredClone(new other.Date(7)).getTime(), 7);
+    assert_true(structuredClone(new other.RegExp("a", "g")) instanceof RegExp);
+    assert_true(structuredClone(new other.URIError("x")) instanceof URIError);
+    assert_equals(structuredClone(new other.ArrayBuffer(3)).byteLength, 3);
+    frame.remove();
+}, "Values of another window are copied");
+test(() => {
+    class Tagged { constructor() { this.a = 1; } get [Symbol.toStringTag]() { return "Tagged"; } }
+    assert_equals(structuredClone(new Tagged()).a, 1);
+    const own = JSON.parse('{"__proto__": 5}');
+    assert_true(Object.hasOwn(structuredClone(own), "__proto__"));
+    const sparse = [1, , 3];
+    assert_false(1 in structuredClone(sparse));
+    for (const value of [() => {}, Symbol(), document.body, new WeakMap(), Promise.resolve(), new URL("a:b")])
+        assert_throws_dom("DataCloneError", () => structuredClone(value));
+}, "Ordinary objects are copied and the rest is refused");
+test(() => {
+    const reason = new Error("getter");
+    const buffer = new ArrayBuffer(8);
+    structuredClone(null, { transfer: [buffer] });
+    assert_equals(buffer.byteLength, 0);
+    assert_throws_exactly(reason, () => structuredClone({ get x() { throw reason; } }, { transfer: [buffer] }));
+    assert_throws_dom("DataCloneError", () => structuredClone(null, { transfer: [buffer] }));
+    const other = new ArrayBuffer(8);
+    assert_throws_dom("DataCloneError", () => structuredClone(null, { transfer: [other, other] }));
+}, "Transferred buffers are checked after the value");
+test(() => {
+    const rect = document.body.getBoundingClientRect();
+    assert_array_equals(Object.keys(rect), []);
+    assert_true(rect instanceof DOMRectReadOnly);
+    assert_equals(new DOMRect(5, 5, -3, -4).left, 2);
+    const fixed = new DOMRectReadOnly(1, 2, 3, 4);
+    fixed.x = 9;
+    assert_equals(fixed.x, 1);
+    const quad = DOMQuad.fromRect({ x: 1, y: 2, width: 3, height: 4 });
+    assert_equals(quad.p3.x, 4);
+    assert_equals(quad.getBounds().bottom, 6);
+}, "Rectangles and quads");
+</script>

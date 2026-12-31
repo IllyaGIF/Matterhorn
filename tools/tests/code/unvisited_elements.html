@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styles of elements the renderer has not visited</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+.hidden { display: none; color: rgb(1, 2, 3) }
+b { color: rgb(4, 5, 6) }
+b::before { content: "x" }
+</style>
+<body>
+<script>
+const frames = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+const cases = {
+    "in a hidden box": (box, child) => { box.className = "hidden"; box.append(child); },
+    "in a hidden box after rendering": async (box, child) => { box.className = "hidden"; await frames(); box.append(child); },
+    "in SVG definitions": (box, child) => { box.innerHTML = "<svg><defs><g></g></defs></svg>"; box.querySelector("g").append(child); },
+    "in a title of SVG": (box, child) => { box.innerHTML = "<svg><title></title></svg>"; box.querySelector("title").append(child); },
+    "in a select": (box, child) => { box.innerHTML = "<select></select>"; box.firstChild.append(child); },
+    "in a video": (box, child) => { box.innerHTML = "<video></video>"; box.firstChild.append(child); },
+    "in an iframe element": (box, child) => { box.innerHTML = "<iframe></iframe>"; box.firstChild.append(child); },
+    "in a host without a slot": (box, child) => { box.attachShadow({ mode: "open" }).innerHTML = "<i></i>"; box.append(child); },
+    "in a detached tree": (box, child) => { box.remove(); box.append(child); },
+    "in a template": (box, child) => { box.innerHTML = "<template></template>"; box.firstChild.content.append(child); },
+    "in document fragments": (box, child) => { document.createDocumentFragment().append(child); },
+};
+for (const [name, place] of Object.entries(cases)) {
+    promise_test(async t => {
+        const box = document.createElement("div"), outer = document.createElement("span"), inner = document.createElement("b");
+        outer.append(inner);
+        document.body.append(box);
+        t.add_cleanup(() => box.remove());
+        await place(box, outer);
+        for (const element of [inner, outer]) {
+            const style = getComputedStyle(element);
+            assert_equals(typeof style.color, "string");
+            assert_equals(typeof style.width, "string");
+            assert_equals(typeof getComputedStyle(element, "::before").content, "string");
+            element.getBoundingClientRect();
+            element.getAnimations?.();
+            element.matches("div > span b:not(.x)");
+        }
+        await frames();
+        inner.className = "x";
+        assert_equals(typeof getComputedStyle(inner).display, "string");
+    }, `An element ${name}`);
+}
+promise_test(async t => {
+    const box = document.createElement("div");
+    box.className = "hidden";
+    box.innerHTML = "<span><b></b></span>";
+    document.body.append(box);
+    t.add_cleanup(() => box.remove());
+    await frames();
+    assert_equals(getComputedStyle(box.querySelector("b")).color, "rgb(4, 5, 6)");
+    assert_equals(getComputedStyle(box.firstChild).color, "rgb(1, 2, 3)");
+}, "Hidden elements still inherit");
+</script>

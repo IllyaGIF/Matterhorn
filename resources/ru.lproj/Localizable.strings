@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%.0f KB</key>
+	<string>%.0f КБ</string>
+	<key>%.1f MB</key>
+	<string>%.1f МБ</string>
+	<key>%.2f GB</key>
+	<string>%.2f ГБ</string>
+	<key>%@ of %@</key>
+	<string>%@ из %@</string>
+	<key>A browser for older iPhones and iPads</key>
+	<string>Браузер для старых iPhone и iPad</string>
+	<key>Ad blocking</key>
+	<string>Блокировка рекламы</string>
+	<key>Ad filters: AdAway and RU AdList, CC BY 3.0 licence</key>
+	<string>Фильтры рекламы: AdAway и RU AdList, лицензия CC BY 3.0</string>
+	<key>Add bookmark</key>
+	<string>Добавить в закладки</string>
+	<key>Address of the home page</key>
+	<string>Адрес домашней страницы</string>
+	<key>Allow</key>
+	<string>Разрешить</string>
+	<key>Allow this site to show notifications?</key>
+	<string>Разрешить сайту показывать уведомления?</string>
+	<key>Allow this site to use the motion sensors?</key>
+	<string>Разрешить сайту узнавать наклон и движение устройства?</string>
+	<key>Allow this site to use your location?</key>
+	<string>Разрешить сайту узнать, где вы находитесь?</string>
+	<key>Always desktop version</key>
+	<string>Вид для компьютера</string>
+	<key>Appearance</key>
+	<string>Внешний вид</string>
+	<key>Back</key>
+	<string>Назад</string>
+	<key>Block ads</key>
+	<string>Блокировать рекламу</string>
+	<key>Block pop-ups</key>
+	<string>Без всплывающих окон</string>
+	<key>Bookmark</key>
+	<string>Закладка</string>
+	<key>Bookmarks</key>
+	<string>Закладки</string>
+	<key>Cancel</key>
+	<string>Отмена</string>
+	<key>Check automatically</key>
+	<string>Проверять автоматически</string>
+	<key>Check for updates</key>
+	<string>Проверить обновления</string>
+	<key>Check the address and the internet connection.</key>
+	<string>Проверьте адрес и подключение к интернету.</string>
+	<key>Check the date and time in the settings of the device.</key>
+	<string>Проверьте дату и время в настройках устройства.</string>
+	<key>Checking the file…</key>
+	<string>Проверяем файл…</string>
+	<key>Checking…</key>
+	<string>Проверяем…</string>
+	<key>Clear</key>
+	<string>Очистить</string>
+	<key>Clear history</key>
+	<string>Очистить историю</string>
+	<key>Clear history?</key>
+	<string>Очистить историю?</string>
+	<key>Clear site data</key>
+	<string>Очистить данные сайтов</string>
+	<key>Clear site data? You will have to sign in to sites again.</key>
+	<string>Очистить данные сайтов? На сайты придётся войти заново.</string>
+	<key>Close</key>
+	<string>Закрыть</string>
+	<key>Close all</key>
+	<string>Закрыть все</string>
+	<key>Close all tabs?</key>
+	<string>Закрыть все вкладки?</string>
+	<key>Close menu</key>
+	<string>Закрыть меню</string>
+	<key>Close tab</key>
+	<string>Закрыть вкладку</string>
+	<key>Copy</key>
+	<string>Копировать</string>
+	<key>Copy link</key>
+	<string>Скопировать ссылку</string>
+	<key>Copy or send link</key>
+	<string>Скопировать или отправить ссылку</string>
+	<key>Current page</key>
+	<string>Текущая страница</string>
+	<key>Dark</key>
+	<string>Тёмная</string>
+	<key>Dark view</key>
+	<string>Тёмный вид</string>
+	<key>Data</key>
+	<string>Данные</string>
+	<key>Delete</key>
+	<string>Удалить</string>
+	<key>Delete the file?</key>
+	<string>Удалить файл?</string>
+	<key>Desktop version</key>
+	<string>Версия для компьютера</string>
+	<key>Done</key>
+	<string>Готово</string>
+	<key>Don’t Allow</key>
+	<string>Запретить</string>
+	<key>Download</key>
+	<string>Скачать</string>
+	<key>Download file</key>
+	<string>Скачать файл</string>
+	<key>Download the file?</key>
+	<string>Скачать файл?</string>
+	<key>Downloaded files</key>
+	<string>Загруженные файлы</string>
+	<key>Downloads</key>
+	<string>Загрузки</string>
+	<key>Exit full screen</key>
+	<string>Выйти из полного экрана</string>
+	<key>File</key>
+	<string>Файл</string>
+	<key>Find on page</key>
+	<string>Найти на странице</string>
+	<key>Forward</key>
+	<string>Вперёд</string>
+	<key>Frequently visited</key>
+	<string>Часто посещаемые</string>
+	<key>GitHub asks to wait. Try again in an hour.</key>
+	<string>GitHub просит подождать. Попробуйте через час.</string>
+	<key>Hide the bars when scrolling</key>
+	<string>Прятать панель при прокрутке</string>
+	<key>History</key>
+	<string>История</string>
+	<key>Home page</key>
+	<string>Домашняя страница</string>
+	<key>Installing. The browser will close and open again by itself.</key>
+	<string>Устанавливаем. Браузер сам закроется и откроется снова.</string>
+	<key>Language</key>
+	<string>Язык</string>
+	<key>Language code</key>
+	<string>ru</string>
+	<key>Larger text</key>
+	<string>Увеличить текст</string>
+	<key>Later</key>
+	<string>Позже</string>
+	<key>Light</key>
+	<string>Светлая</string>
+	<key>Light view</key>
+	<string>Светлый вид</string>
+	<key>Load images</key>
+	<string>Загружать картинки</string>
+	<key>Many sites break without it</key>
+	<string>Без него многие сайты сломаются</string>
+	<key>Matterhorn is updated to version %@</key>
+	<string>Matterhorn обновлён до версии %@</string>
+	<key>Menu</key>
+	<string>Меню</string>
+	<key>New private tab</key>
+	<string>Новая частная вкладка</string>
+	<key>New tab</key>
+	<string>Новая вкладка</string>
+	<key>New tabs open only when you tap</key>
+	<string>Вкладки только по нажатию</string>
+	<key>Next match</key>
+	<string>Следующее совпадение</string>
+	<key>No bookmarks yet.</key>
+	<string>Закладок пока нет.</string>
+	<key>No connection</key>
+	<string>Нет подключения</string>
+	<key>No downloaded files</key>
+	<string>Нет загруженных файлов</string>
+	<key>No downloads yet. Tap a file on a page or hold a finger on a link.</key>
+	<string>Загрузок пока нет. Нажмите на файл на странице или подержите палец на ссылке.</string>
+	<key>Not downloaded. Tap to try again.</key>
+	<string>Не удалось скачать. Нажмите, чтобы повторить.</string>
+	<key>Not enough space. The update needs %@ of free space.</key>
+	<string>Не хватает места. Для обновления нужно свободно %@.</string>
+	<key>OK</key>
+	<string>ОК</string>
+	<key>Off</key>
+	<string>Выкл</string>
+	<key>On</key>
+	<string>Вкл</string>
+	<key>On all sites except the chosen ones</key>
+	<string>На всех сайтах, кроме выбранных</string>
+	<key>Open</key>
+	<string>Открыть</string>
+	<key>Open address</key>
+	<string>Открыть адрес</string>
+	<key>Open image</key>
+	<string>Открыть картинку</string>
+	<key>Open in new tab</key>
+	<string>Открыть в новой вкладке</string>
+	<key>Open the page</key>
+	<string>Открыть страницу</string>
+	<key>Open the page again?</key>
+	<string>Открыть страницу снова?</string>
+	<key>Other address</key>
+	<string>Другой адрес</string>
+	<key>Page zoom</key>
+	<string>Масштаб страницы</string>
+	<key>Pages from private tabs are not saved in the history. Sign-ins and cookies are deleted when the last private tab is closed.</key>
+	<string>Страницы из частных вкладок не попадают в историю. Входы и cookies удаляются, когда закрыта последняя частная вкладка.</string>
+	<key>Photo library</key>
+	<string>Галерея</string>
+	<key>Previous match</key>
+	<string>Предыдущее совпадение</string>
+	<key>Private</key>
+	<string>Частная</string>
+	<key>Private tab</key>
+	<string>Частная вкладка</string>
+	<key>Protection</key>
+	<string>Защита</string>
+	<key>Reader view</key>
+	<string>Режим чтения</string>
+	<key>Recently closed</key>
+	<string>Недавно закрытые</string>
+	<key>Reload</key>
+	<string>Обновить</string>
+	<key>Remove</key>
+	<string>Убрать</string>
+	<key>Remove bookmark</key>
+	<string>Убрать из закладок</string>
+	<key>Remove the download?</key>
+	<string>Убрать загрузку?</string>
+	<key>Reopen closed tab</key>
+	<string>Вернуть закрытую вкладку</string>
+	<key>Save</key>
+	<string>Сохранить</string>
+	<key>Save image</key>
+	<string>Сохранить картинку</string>
+	<key>Search and home page</key>
+	<string>Поиск и стартовая страница</string>
+	<key>Search engine</key>
+	<string>Поиск</string>
+	<key>Search or enter address</key>
+	<string>Поиск или адрес</string>
+	<key>Search with %@</key>
+	<string>Искать в %@</string>
+	<key>Secure connection failed</key>
+	<string>Не удалось установить защищённое соединение</string>
+	<key>Selected</key>
+	<string>Выбрано</string>
+	<key>Send by mail</key>
+	<string>Отправить по почте</string>
+	<key>Settings</key>
+	<string>Настройки</string>
+	<key>Sign-ins, cookies, saved data and cache</key>
+	<string>Входы, cookies, сохранённые данные и кэш</string>
+	<key>Site not found</key>
+	<string>Сайт не найден</string>
+	<key>Smaller text</key>
+	<string>Уменьшить текст</string>
+	<key>Start</key>
+	<string>Начать</string>
+	<key>Start page</key>
+	<string>Стартовая страница</string>
+	<key>Stop</key>
+	<string>Остановить</string>
+	<key>Switch to open tab</key>
+	<string>Перейти на открытую вкладку</string>
+	<key>System language</key>
+	<string>Как в системе</string>
+	<key>Tabs</key>
+	<string>Вкладки</string>
+	<key>Take photo</key>
+	<string>Снять фото</string>
+	<key>Take photo or video</key>
+	<string>Снять фото или видео</string>
+	<key>The browser closed it to keep working. Your place on the page is saved.</key>
+	<string>Браузер закрыл её, чтобы продолжить работу. Место на странице сохранено.</string>
+	<key>The browser closed unexpectedly</key>
+	<string>Браузер закрылся неожиданно</string>
+	<key>The certificate of the site is out of date. Check the date on the device.</key>
+	<string>Срок действия сертификата сайта не подходит. Проверьте дату на устройстве.</string>
+	<key>The connection is not safe</key>
+	<string>Соединение не защищено</string>
+	<key>The connection to GitHub is not secure.</key>
+	<string>Соединение с GitHub не защищено.</string>
+	<key>The connection was lost. What has been downloaded is kept.</key>
+	<string>Связь прервалась. Скачанная часть сохранена.</string>
+	<key>The download is %@. The browser will close and open again by itself, your tabs will stay.</key>
+	<string>Скачать нужно %@. Браузер сам закроется и откроется снова, вкладки останутся.</string>
+	<key>The downloaded file is damaged.</key>
+	<string>Скачанный файл повреждён.</string>
+	<key>The file could not be saved. Check the free space.</key>
+	<string>Не удалось сохранить файл. Проверьте свободное место.</string>
+	<key>The file is larger than 64 MB and cannot be attached.</key>
+	<string>Файл больше 64 МБ, прикрепить его нельзя.</string>
+	<key>The file is no longer on GitHub.</key>
+	<string>Файла больше нет на GitHub.</string>
+	<key>The file on GitHub does not fit this browser.</key>
+	<string>Файл на GitHub не подходит этому браузеру.</string>
+	<key>The history is empty.</key>
+	<string>История пуста.</string>
+	<key>The image could not be saved</key>
+	<string>Не удалось сохранить картинку</string>
+	<key>The image is saved to Photos</key>
+	<string>Картинка сохранена в «Фото»</string>
+	<key>The page did not open</key>
+	<string>Страница не открылась</string>
+	<key>The page ran out of memory</key>
+	<string>Странице не хватило памяти</string>
+	<key>The site and the browser could not agree on encryption.</key>
+	<string>Сайт и браузер не смогли договориться о шифровании.</string>
+	<key>The site could not prove that it is real. Someone may be intercepting the connection.</key>
+	<string>Сайт не смог подтвердить, что он настоящий. Возможно, кто-то перехватывает соединение.</string>
+	<key>The site does not answer or there is no internet.</key>
+	<string>Сайт не отвечает, или нет интернета.</string>
+	<key>The site redirects in a circle.</key>
+	<string>Сайт перенаправляет по кругу.</string>
+	<key>The system did not accept the update.</key>
+	<string>Система не приняла обновление.</string>
+	<key>The update did not finish</key>
+	<string>Не удалось обновить</string>
+	<key>Theme</key>
+	<string>Тема</string>
+	<key>There is no app to open this file</key>
+	<string>Нет приложения, которое откроет этот файл</string>
+	<key>There is no connection to GitHub.</key>
+	<string>Нет связи с GitHub.</string>
+	<key>This device does not let the browser update itself. The new version can be downloaded from its page.</key>
+	<string>На этом устройстве браузер не может обновить себя сам. Новую версию можно скачать с её страницы.</string>
+	<key>This is not a site address</key>
+	<string>Это не адрес сайта</string>
+	<key>Try again</key>
+	<string>Повторить</string>
+	<key>Turn off to save traffic</key>
+	<string>Выключите, чтобы экономить трафик</string>
+	<key>Update</key>
+	<string>Обновить</string>
+	<key>Update the browser</key>
+	<string>Обновить браузер</string>
+	<key>Updates</key>
+	<string>Обновления</string>
+	<key>Updating to version %@</key>
+	<string>Обновление до версии %@</string>
+	<key>Version %@ is available</key>
+	<string>Доступна версия %@</string>
+	<key>Version %@, build %@</key>
+	<string>Версия %@, сборка %@</string>
+	<key>Visited pages and recently closed tabs</key>
+	<string>Посещённые страницы и недавно закрытые вкладки</string>
+	<key>Websites</key>
+	<string>Сайты</string>
+	<key>You have the latest version</key>
+	<string>Установлена последняя версия</string>
+	<key>in progress: %lu</key>
+	<string>идёт: %lu</string>
+</dict>
+</plist>

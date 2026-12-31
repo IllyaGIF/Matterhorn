@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Events of a replaced media source</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+const events = ["abort", "emptied", "loadstart", "seeking", "seeked", "loadedmetadata"];
+const open = async t => {
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media virtual"]));
+    const video = document.createElement("video");
+    for (let attempt = 0; !video.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    document.body.append(video);
+    t.add_cleanup(() => video.remove());
+    video.src = "/media/movie_5.mp4";
+    await once(video, "loadedmetadata");
+    await settle();
+    const seen = [];
+    events.forEach(type => video.addEventListener(type, () => seen.push(type)));
+    return { video, seen };
+};
+
+promise_test(async t => {
+    const { video, seen } = await open(t);
+    video.currentTime = 1;
+    assert_true(video.seeking);
+    assert_array_equals(seen, []);
+    await once(video, "seeked");
+    assert_array_equals(seen, ["seeking", "seeked"]);
+}, "A seek announces itself in a task");
+
+promise_test(async t => {
+    const { video, seen } = await open(t);
+    video.currentTime = 0;
+    video.removeAttribute("src");
+    video.load();
+    await settle();
+    assert_false(seen.includes("seeking"));
+    assert_true(seen.includes("emptied"));
+    assert_equals(video.networkState, HTMLMediaElement.NETWORK_EMPTY);
+}, "Removing the source forgets the seek and empties the element");
+
+promise_test(async t => {
+    const { video, seen } = await open(t);
+    video.src = "/media/movie_5.mp4?again";
+    await once(video, "loadedmetadata");
+    assert_array_equals(seen, ["abort", "emptied", "loadstart", "loadedmetadata"]);
+}, "Another source aborts, empties and starts again");
+
+promise_test(async t => {
+    const { video } = await open(t);
+    let changes = 0;
+    video.muted = true;
+    await video.play();
+    video.playbackRate = 2;
+    await once(video, "ratechange");
+    const slowed = once(video, "ratechange");
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media speed 1"]));
+    await slowed;
+    assert_equals(video.playbackRate, 1);
+    video.addEventListener("ratechange", () => ++changes);
+    assert_throws_dom("NotSupportedError", () => { video.playbackRate = 1.5; });
+    assert_equals(video.playbackRate, 1);
+    video.playbackRate = .5;
+    await settle();
+    assert_equals(video.playbackRate, .5);
+    assert_equals(changes, 1);
+}, "A player that cannot hurry refuses higher rates");
+</script>

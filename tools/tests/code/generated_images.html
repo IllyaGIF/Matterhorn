@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Generated content and list markers show images</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+p { margin: 0; font: 20px/30px sans-serif; }
+.boxed::before { content: url(missing.png); display: block; width: 40px; height: 50px; }
+.worded::before { content: url(missing.png) "word"; }
+span { display: inline-block; }
+</style>
+<p class="boxed"></p>
+<span class="worded"></span>
+<script>
+test(() => assert_equals(document.querySelector(".boxed").getBoundingClientRect().height, 50), "A block of an image keeps its size");
+test(() => assert_greater_than(document.querySelector(".worded").getBoundingClientRect().width, 20), "Text next to an image is shown");
+
+const sheet = document.head.appendChild(document.createElement("style"));
+const place = document.body.appendChild(document.createElement("div"));
+const canvas = document.createElement("canvas");
+const picture = (width, height) => {
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").fillRect(0, 0, width, height);
+    return `url(${canvas.toDataURL()})`;
+};
+const vector = attributes => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}/>`)}")`;
+const settled = async condition => {
+    for (let round = 0; round < 40 && !condition(); ++round)
+        await new Promise(resolve => setTimeout(resolve, 20));
+};
+const size = element => {
+    const { width, height } = element.getBoundingClientRect();
+    return `${Math.round(width)} ${Math.round(height)}`;
+};
+const show = (style, content = '<span class="shown"></span>') => {
+    sheet.textContent = ".shown { font: 20px/0 sans-serif; } " + style;
+    place.innerHTML = content;
+    return place.querySelector(".shown");
+};
+const check = (name, style, expected, content) => promise_test(async () => {
+    const element = show(style, content);
+    await settled(() => size(element) === expected);
+    assert_equals(size(element), expected);
+}, name);
+const list = '<ul style="padding: 0; margin: 0"><li class="shown"></li></ul>';
+
+check("An image has its own size", `.shown::before { content: ${picture(40, 60)}; display: block; }`, "40 60");
+check("An image after the text", `.shown::after { content: ${picture(41, 60)}; display: block; }`, "41 60");
+check("The size of the pseudo-element does not stretch the image", `.shown::before { content: ${picture(42, 60)}; display: inline-block; width: 10px; }`, "10 60");
+check("Several images in one value", `.shown::before { content: ${picture(30, 50)} ${picture(12, 50)}; display: block; }`, "42 50");
+check("One image named twice", `.shown::before { content: ${picture(31, 50)} ${picture(31, 50)}; display: block; }`, "62 50");
+check("A dense image", `.shown::before { content: image-set(${picture(80, 120)} 2x); display: block; }`, "40 60");
+check("A vector image with a size", `.shown::before { content: ${vector('width="24" height="36"')}; display: block; }`, "24 36");
+check("A vector image with proportions only", `.shown::before { content: ${vector('viewBox="0 0 10 5"')}; display: block; width: 60px; }`, "60 30");
+check("A gradient fills its block", ".shown { width: 70px; } .shown::before { content: linear-gradient(red, blue); display: block; height: 80px; }", "70 80");
+check("A vector image without a size", `.shown::before { content: ${vector("")}; display: block; }`, "300 150");
+check("A gradient of a set fills its block", ".shown { width: 71px; } .shown::before { content: image-set(linear-gradient(red, blue) 1x); display: block; height: 80px; }", "71 80");
+check("An image as the content of a marker", `.shown { width: 90px; list-style-position: inside; } .shown::marker { content: ${picture(20, 70)}; }`, "90 70", list);
+check("An image of a list", `.shown { width: 90px; list-style: none inside ${picture(20, 71)}; }`, "90 71", list);
+
+promise_test(async () => {
+    const element = show(`.shown { list-style: disc inside ${picture(33, 20)}; float: left; }`, '<ul style="padding: 0; margin: 0"><li class="shown"><i style="display: inline-block; width: 10px"></i></li></ul>');
+    await settled(() => size(element).startsWith("50 "));
+    assert_equals(size(element).split(" ")[0], "50");
+}, "An image of a list keeps a gap before the text");
+
+promise_test(async () => {
+    const width = element => element.getBoundingClientRect().width;
+    const ordinary = width(show(".shown { list-style: '--' inside; float: left; }", list));
+    const element = show(".shown { list-style: '--' inside url(missing.png); float: left; }", list);
+    await settled(() => width(element) >= ordinary);
+    assert_greater_than(ordinary, 0);
+    assert_greater_than_equal(width(element), ordinary);
+}, "A missing image of a list leaves the ordinary marker");
+
+promise_test(async () => {
+    const element = show(`.shown::before { content: ${picture(43, 50)}; display: block; } .shown.changed::before { content: ${picture(44, 55)}; }`);
+    await settled(() => size(element) === "43 50");
+    element.className = "shown changed";
+    await settled(() => size(element) === "44 55");
+    assert_equals(size(element), "44 55");
+    element.className = "shown";
+    assert_equals(size(element), "43 50");
+}, "An image is replaced by another");
+
+promise_test(async () => {
+    const element = show(`.shown::before { content: ${picture(45, 50)}; display: block; }`);
+    element.remove();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    place.append(element);
+    await settled(() => size(element) === "45 50");
+    assert_equals(size(element), "45 50");
+}, "An element returns to the page with its image");
+
+test(() => {
+    const element = show(`.shown { list-style: square inside ${vector("")}; }`, list);
+    assert_true(CSS.supports("list-style-image", "url(a.png)"));
+    assert_true(getComputedStyle(element).listStyleImage.startsWith('url("data:image/svg+xml'));
+    element.style.listStyleImage = "linear-gradient(red, blue)";
+    assert_equals(element.style.cssText, "list-style-image: linear-gradient(red, blue);");
+    element.style.listStyleImage = "image-set(linear-gradient(red, blue) 1x)";
+    assert_true(element.style.listStyleImage.startsWith("image-set(linear-gradient(red, blue)"));
+}, "The image of a list is read back");
+</script>

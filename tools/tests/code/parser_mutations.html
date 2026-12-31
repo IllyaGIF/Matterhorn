@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mutation records for nodes the parser inserts</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+const describe = record => [...record.addedNodes].map(node => "+" + node.nodeName.toLowerCase()).concat([...record.removedNodes].map(node => "-" + node.nodeName.toLowerCase())).join()
+    + "@" + record.target.nodeName.toLowerCase();
+const parsed = [], batches = [];
+const observer = new MutationObserver(records => {
+    batches.push(records.length);
+    parsed.push(...records);
+});
+observer.observe(document, { childList: true, subtree: true });
+const parserLoad = async markup => {
+    const frame = document.createElement("iframe");
+    frame.src = URL.createObjectURL(new Blob(["<!doctype html><script>window.log = [];new MutationObserver(records => log.push(...records)).observe(document, { childList: true, subtree: true });<\/script>" + markup], { type: "text/html" }));
+    await new Promise(resolve => {
+        frame.onload = resolve;
+        document.body.append(frame);
+    });
+    const log = frame.contentWindow.log.map(describe);
+    frame.remove();
+    return log;
+};
+</script><meta name="one"></head><body><p>text</p><script>
+const seen = parsed.map(describe), seenBatches = batches.length;
+const paragraph = parsed.find(record => record.addedNodes[0].nodeName === "P");
+const paragraphText = parsed.find(record => record.target.nodeName === "P");
+</script><b>after</b><script>
+const later = parsed.slice(seen.length).map(describe);
+observer.disconnect();
+</script><i>unseen</i>
+<script>
+const stopped = parsed.length;
+test(() => {
+    assert_array_equals(seen, ["+meta@head", "+body@html", "+p@body", "+#text@p", "+script@body", "+#text@script"]);
+    assert_equals(seenBatches, 1);
+    assert_array_equals(later, ["+b@body", "+#text@b", "+script@body", "+#text@script"]);
+    assert_equals(stopped, seen.length + later.length);
+}, "Records are delivered before the next script runs");
+test(() => {
+    assert_equals(paragraph.addedNodes.length, 1);
+    assert_equals(paragraph.previousSibling, null);
+    assert_equals(paragraph.nextSibling, null);
+    assert_equals(paragraphText.addedNodes[0].data, "text");
+    const script = parsed.find(record => record.addedNodes[0].nodeName === "SCRIPT");
+    assert_equals(script.previousSibling, paragraph.addedNodes[0]);
+}, "Records name the siblings");
+promise_test(async () => {
+    assert_array_equals(await parserLoad("<body><table>x<tr></table>"),
+        ["+body@html", "+table@body", "+#text@body", "+tbody@table", "+tr@tbody"]);
+    assert_array_equals(await parserLoad("<body><b>1<p>2</b>3"),
+        ["+body@html", "+b@body", "+#text@b", "+p@b", "+#text@p", "-p@b", "+p@body", "-#text@p", "+#text@b", "+b@p", "+#text@p"]);
+}, "Nodes that the parser moves are reported");
+promise_test(async () => {
+    assert_array_equals(await parserLoad("<body><div><template shadowrootmode=open><i></i></template><u></u></div>"),
+        ["+body@html", "+div@body", "+u@div"]);
+}, "A declarative shadow root is not reported");
+promise_test(async () => {
+    const log = await parserLoad("<body><script>document.write('<em>1</em>'); window.immediate = log.length; document.currentScript.remove();<\/script><s></s>");
+    assert_array_equals(log, ["+body@html", "+script@body", "+#text@script", "+em@body", "+#text@em", "-script@body", "+s@body"]);
+}, "Markup from document.write is reported in order");
+promise_test(async () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const written = frame.contentDocument, log = [];
+    new frame.contentWindow.MutationObserver(records => log.push(...records)).observe(written, { childList: true, subtree: true });
+    written.open();
+    written.write("<!doctype html><title>x</title><p>");
+    written.close();
+    await new Promise(resolve => setTimeout(resolve));
+    assert_array_equals(log.map(describe).filter(text => text.startsWith("+")),
+        ["+html@#document", "+html@#document", "+head@html", "+title@head", "+#text@title", "+body@html", "+p@body"]);
+    frame.remove();
+}, "document.open and document.write are reported");
+promise_test(async () => {
+    const log = await parserLoad(`<body><script>
+        customElements.define("x-mark", class extends HTMLElement { constructor() { super(); log.push({ target: this, addedNodes: [{ nodeName: "constructor" }], removedNodes: [] }); } });
+        <\/script><u></u><x-mark></x-mark><svg></svg><x-mark></x-mark>`);
+    assert_array_equals(log.slice(3), ["+u@body", "+constructor@x-mark", "+x-mark@body", "+svg@body", "+constructor@x-mark", "+x-mark@body"]);
+}, "Records come before the constructors of custom elements, also after svg");
+promise_test(async () => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = `<script>window.log = [];
+        customElements.define("x-mark", class extends HTMLElement { static observedAttributes = ["a"]; connectedCallback() { log.push(this.id); } });<\/script>
+        <x-mark id="1"></x-mark><svg><g/></svg><x-mark id="2"></x-mark><math><mi></mi></math><x-mark id="3"></x-mark><svg/><x-mark id="4"></x-mark>`;
+    await new Promise(resolve => {
+        frame.onload = resolve;
+        document.body.append(frame);
+    });
+    assert_array_equals(frame.contentWindow.log, ["1", "2", "3", "4"]);
+    frame.remove();
+}, "Custom elements start after svg and math");
+</script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Session history</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="low" style="position: absolute; top: 3000px; height: 2000px">low</div>
+<script>
+setup({ explicit_done: true });
+const wait = time => new Promise(resolve => step_timeout(resolve, time));
+const loaded = target => new Promise(resolve => target.addEventListener("load", resolve, { once: true }));
+const blank = name => `${location.pathname.replace(/[^/]*$/, "")}support/blank.html?${name}`;
+const addFrame = async source => {
+    const frame = document.createElement("iframe");
+    const load = loaded(frame);
+    frame.src = source;
+    document.body.append(frame);
+    await load;
+    await wait(0);
+    return frame;
+};
+addEventListener("load", () => step_timeout(() => {
+    promise_test(async () => {
+        const log = [];
+        onpopstate = () => log.push("popstate");
+        onhashchange = event => log.push("hashchange", new URL(event.oldURL).hash, new URL(event.newURL).hash);
+        const length = history.length;
+        location.hash = "low";
+        log.push(scrollY > 0, history.length - length);
+        await wait(50);
+        assert_array_equals(log, ["popstate", true, 1, "hashchange", "", "#low"]);
+        log.length = 0;
+        location.hash = "low";
+        await wait(50);
+        assert_array_equals(log, []);
+        assert_equals(history.length - length, 1);
+        onpopstate = onhashchange = null;
+    }, "A fragment navigation is synchronous and the same fragment does nothing");
+    promise_test(async () => {
+        const length = history.length;
+        const frame = await addFrame(blank(1));
+        assert_equals(history.length, length, "a new frame adds no step");
+        frame.contentWindow.location = blank(2);
+        await loaded(frame);
+        assert_equals(history.length, length + 1, "a frame navigation adds a step");
+        frame.contentWindow.history.pushState(5, "", "?3");
+        assert_equals(history.length, length + 2, "a frame pushState adds a step");
+        history.back();
+        await wait(100);
+        assert_equals(frame.contentWindow.location.search, "?2");
+        history.back();
+        await wait(300);
+        assert_equals(frame.contentWindow.location.search, "?1");
+        history.go(2);
+        await wait(300);
+        assert_equals(frame.contentWindow.location.search, "?3");
+        assert_equals(frame.contentWindow.history.state, 5);
+        frame.remove();
+    }, "The page and its frames share one history");
+    promise_test(async () => {
+        history.pushState("a", "");
+        history.pushState("b", "");
+        history.pushState("c", "");
+        history.back();
+        history.back();
+        assert_equals(history.state, "c");
+        await wait(100);
+        assert_equals(history.state, "a");
+        history.back();
+        history.pushState("d", "");
+        await wait(100);
+        assert_not_equals(history.state, "d");
+    }, "Traversals are queued and find their step when they are requested");
+    test(() => {
+        const value = { list: [1, new Date(5)], map: new Map([[1, 2]]) };
+        value.self = value;
+        history.replaceState(value, "");
+        assert_equals(history.state.self, history.state);
+        assert_equals(history.state.map.get(1), 2);
+        assert_equals(history.state, history.state);
+        assert_not_equals(history.state, value);
+        assert_throws_dom("DataCloneError", () => history.replaceState(() => {}, ""));
+        assert_throws_dom("SecurityError", () => history.replaceState(null, "", "https://example.com/"));
+        history.scrollRestoration = "manual";
+        assert_equals(history.scrollRestoration, "manual");
+        history.scrollRestoration = "other";
+        assert_equals(history.scrollRestoration, "manual");
+        history.scrollRestoration = "auto";
+    }, "The state is a structured clone and scrollRestoration keeps valid values");
+    promise_test(async () => {
+        const frame = await addFrame(blank(1));
+        assert_array_equals(frame.contentWindow.location.ancestorOrigins, [origin]);
+        const view = frame.contentWindow, place = view.location, past = view.history, constructor = view.DOMException;
+        frame.remove();
+        assert_equals(view.location, place);
+        const address = place.href;
+        place.href = "https://example.com/";
+        assert_equals(place.href, address);
+        assert_equals(place.ancestorOrigins.length, 0);
+        assert_throws_dom("SecurityError", constructor, () => past.length);
+    }, "The location of a removed frame is inert");
+    test(() => {
+        for (const scheme of ["", "1a", "a b", ":"])
+            assert_throws_dom("SyntaxError", () => { location.protocol = scheme; }, scheme);
+    }, "An invalid protocol is refused");
+    done();
+}, 0));
+</script>

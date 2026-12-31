@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>What a form sends and where</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const submit = (t, attributes, content, press) => new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    const form = document.createElement("form");
+    frame.name = `target${Math.random()}`;
+    form.target = frame.name;
+    form.action = location.pathname;
+    for (const [name, value] of Object.entries(attributes))
+        form.setAttribute(name, value);
+    form.innerHTML = content;
+    document.body.append(frame, form);
+    t.add_cleanup(() => {
+        frame.remove();
+        form.remove();
+    });
+    frame.addEventListener("load", () => {
+        if (frame.contentWindow.location.href !== "about:blank")
+            resolve(frame.contentWindow.location.search);
+    });
+    press ? press(form) : form.requestSubmit();
+});
+
+const nested = window !== top;
+if (nested) {
+    document.body.textContent = "";
+} else {
+    promise_test(async t => {
+        const search = await submit(t, {}, '<input name=a value="1 2"><input name=b value=x disabled><input type=checkbox name=c checked><select name=d><option>q</select>');
+        assert_equals(search, "?a=1+2&c=on&d=q");
+    }, "Only usable controls are sent");
+
+    promise_test(async t => {
+        const search = await submit(t, { "accept-charset": "windows-1251" }, '<input name=a value="ж€☃"><input type=hidden name=_charset_>');
+        assert_equals(search, "?a=%E6%88%26%239731%3B&_charset_=windows-1251");
+    }, "The chosen encoding is used");
+
+    promise_test(async t => {
+        const search = await submit(t, {}, "<button name=go value=1>one</button><button name=go value=2 id=second>two</button>", form => form.querySelector("#second").click());
+        assert_equals(search, "?go=2");
+    }, "The pressed button is sent");
+
+    promise_test(async t => {
+        const search = await submit(t, {}, "<input name=a dirname=way value=1 dir=rtl>");
+        assert_equals(search, "?a=1&way=rtl");
+    }, "The text direction is sent");
+}
+</script>

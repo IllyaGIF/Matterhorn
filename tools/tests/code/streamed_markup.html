@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Markup streamed into elements that left their document</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="host"></div>
+<script>
+const host = document.getElementById("host");
+const source = '<div class="answer"><style>.streamed{color:rgb(1,2,3)}</style><p class="streamed">one</p><span>two<style>.other{color:red}</style></span></div><i>three</i>';
+const open = () => {
+    host.textContent = "";
+    const parsed = document.implementation.createHTMLDocument("");
+    parsed.write("<body><div id=root>");
+    const root = parsed.getElementById("root");
+    host.append(root);
+    return { parsed, root };
+};
+const stream = (...parts) => {
+    const { parsed, root } = open();
+    for (const part of parts)
+        parsed.write(part);
+    parsed.close();
+    return root;
+};
+const shown = root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let result = "";
+    while (walker.nextNode()) {
+        if (getComputedStyle(walker.currentNode.parentElement).display !== "none")
+            result += walker.currentNode.data;
+    }
+    return result;
+};
+
+test(() => {
+    for (let split = 1; split < source.length; ++split) {
+        const root = stream(source.slice(0, split), source.slice(split));
+        assert_equals(root.innerHTML, source, `markup split at ${split}`);
+        assert_equals(shown(root), "onetwothree", `text split at ${split}`);
+        assert_equals(getComputedStyle(root.querySelector(".streamed")).color, "rgb(1, 2, 3)", `color split at ${split}`);
+    }
+}, "A stream split anywhere shows no style sheet text and applies the sheets");
+
+test(() => {
+    const root = stream(...source);
+    assert_equals(shown(root), "onetwothree");
+    assert_equals(root.offsetHeight > 0, true);
+    for (const element of root.querySelectorAll("*"))
+        assert_equals(element.ownerDocument, document, element.localName);
+}, "A stream written letter by letter");
+
+test(() => {
+    const { parsed, root } = open();
+    const heights = [root.offsetHeight];
+    for (const part of ["<p>one</p>", "<p>two</p>", "<p>three</p>"]) {
+        parsed.write(part);
+        heights.push(root.offsetHeight);
+    }
+    parsed.close();
+    for (let index = 1; index < heights.length; ++index)
+        assert_greater_than(heights[index], heights[index - 1]);
+}, "Every part is laid out as soon as it is written");
+
+promise_test(async () => {
+    const seen = [];
+    const { parsed, root } = open();
+    const observer = new MutationObserver(records => {
+        for (const record of records)
+            seen.push(`${record.target.nodeName}+${[...record.addedNodes].map(node => node.nodeName)}`);
+    });
+    observer.observe(host, { childList: true, subtree: true });
+    parsed.write("<ul><li>a</li>");
+    await 0;
+    parsed.write("<li>b</li></ul>");
+    parsed.close();
+    await 0;
+    observer.disconnect();
+    assert_array_equals(seen, ["DIV+UL", "UL+LI", "LI+#text", "UL+LI", "LI+#text"]);
+}, "Observers see the nodes the parser adds");
+
+test(() => {
+    const connected = [];
+    customElements.define("streamed-part", class extends HTMLElement { connectedCallback() { connected.push(this.ownerDocument === document); } });
+    stream("<streamed-part>a</streamed-part>", "<div><streamed-part></streamed-part>", "</div>");
+    assert_array_equals(connected, [true, true]);
+}, "Custom elements in the stream are connected");
+
+test(() => {
+    window.ran = 0;
+    const root = stream("<script>ran = 1<\/script>", "<b>x</b>");
+    assert_equals(ran, 0);
+    assert_equals(shown(root), "x");
+}, "Scripts in the stream neither run nor show");
+
+test(() => {
+    assert_equals(stream("<table><tr><td>a", "</td>x<td>", "b</table>").innerHTML, "x<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>");
+    assert_equals(stream("<b><p>a", "</b>b", "</p>c").innerHTML, "<b></b><p><b>a</b>b</p>c");
+}, "Misplaced markup is repaired across parts");
+
+test(() => {
+    const { parsed, root } = open();
+    parsed.write("<section><p>one");
+    root.firstChild.remove();
+    parsed.write("two</p></section><b>three</b>");
+    parsed.close();
+    assert_equals(root.innerHTML, "<b>three</b>");
+}, "Elements removed during the stream stay removed");
+</script>

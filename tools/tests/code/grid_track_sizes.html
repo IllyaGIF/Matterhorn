@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sizes of grid tracks</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; }
+i { display: inline-block; height: 5px; vertical-align: top; }
+</style>
+<body>
+<div id="host" style="font-size:0"></div>
+<script>
+const host = document.getElementById("host");
+const widths = html => {
+    host.innerHTML = html;
+    return [...host.querySelectorAll("[data-size]")].map(element => element.getBoundingClientRect().width);
+};
+const content = (...sizes) => sizes.map(size => `<i style="width:${size}px"></i>`).join("");
+
+test(() => assert_array_equals(widths(`<div style="display:grid;width:736px;gap:16px;grid-template-columns:repeat(24,minmax(0,1fr))">
+    <div data-size style="grid-area:1/9/auto/span 18">${content(100, 400, 300)}</div><div data-size style="grid-area:1/1/auto/span 8"></div></div>`), [496, 224]),
+"Implicit columns take nothing from an item that crosses flexible columns");
+test(() => assert_array_equals(widths(`<div style="display:grid;width:500px;grid-template-columns:auto 1fr">
+    <div data-size style="grid-area:1/1/auto/span 2">${content(200, 200)}</div><div data-size style="grid-area:2/1">${content(30)}</div></div>`), [500, 30]),
+"A crossing item does not widen the automatic column next to a flexible one");
+test(() => assert_array_equals(widths(`<div style="display:flex;width:704px"><div style="display:flex"><div>
+    <div data-size style="display:grid;grid-auto-flow:column"><div data-size style="width:704px;overflow:hidden"></div><div data-size style="width:704px;overflow:hidden"></div></div></div></div></div>`), [1408, 704, 704]),
+"Scrollable items with a fixed width keep their columns");
+test(() => assert_array_equals(widths(`<div style="width:min-content"><div data-size style="display:grid;grid-template-columns:auto">
+    <div style="overflow:hidden">${content(100, 80)}</div><div>${content(60)}</div></div></div>`), [60]),
+"Scrollable items without a width add nothing to the smallest size");
+</script>

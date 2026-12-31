@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Наклон и движение</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js?feature=bidi"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+const names = ["accelerometer", "gyroscope", "magnetometer"];
+const permit = state => Promise.all(names.map(name => test_driver.bidi.permissions.set_permission({ descriptor: { name }, state })));
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const next = type => new Promise(resolve => addEventListener(type, resolve, { once: true }));
+const connect = (t, sensors) => {
+    t.add_cleanup(() => Promise.all(sensors.map(sensor => test_driver.remove_virtual_sensor(sensor))));
+    return Promise.all(sensors.map(sensor => test_driver.create_virtual_sensor(sensor)));
+};
+
+promise_test(async t => {
+    await permit("prompt");
+    await connect(t, ["relative-orientation"]);
+    let count = 0;
+    const listener = () => ++count;
+    addEventListener("deviceorientation", listener);
+    t.add_cleanup(() => removeEventListener("deviceorientation", listener));
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 10, beta: 20, gamma: 30 });
+    await pause(150);
+    assert_equals(count, 0);
+}, "Без разрешения событий нет");
+
+promise_test(async t => {
+    await permit("prompt");
+    await promise_rejects_dom(t, "NotAllowedError", DeviceMotionEvent.requestPermission());
+    await connect(t, ["relative-orientation"]);
+    let answer;
+    await test_driver.bless("датчики", () => { answer = DeviceOrientationEvent.requestPermission(); });
+    await pause(100);
+    drive("answer granted");
+    assert_equals(await answer, "granted");
+    assert_equals(await DeviceMotionEvent.requestPermission(), "granted");
+    const event = next("deviceorientation");
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 200, beta: -100, gamma: 40 });
+    const { alpha, beta, gamma, absolute, isTrusted } = await event;
+    assert_array_equals([alpha, beta, gamma, absolute, isTrusted], [200, -100, 40, false, true]);
+}, "requestPermission спрашивает один раз на все датчики");
+
+promise_test(async t => {
+    await permit("granted");
+    await connect(t, ["accelerometer"]);
+    const event = next("devicemotion");
+    await test_driver.update_virtual_sensor("accelerometer", { x: 0.12, y: -3.4, z: 9.81 });
+    const { acceleration, accelerationIncludingGravity, rotationRate, interval } = await event;
+    assert_array_equals([accelerationIncludingGravity.x, accelerationIncludingGravity.y, accelerationIncludingGravity.z], [0.1, -3.4, 9.8]);
+    assert_array_equals([acceleration.x, acceleration.y, acceleration.z], [null, null, null]);
+    assert_array_equals([rotationRate.alpha, rotationRate.beta, rotationRate.gamma], [null, null, null]);
+    assert_equals(interval, 16);
+}, "Нет гироскопа: ускорение есть, поворота нет");
+
+promise_test(async t => {
+    await permit("granted");
+    let count = 0;
+    const listener = () => ++count;
+    addEventListener("deviceorientationabsolute", listener);
+    t.add_cleanup(() => removeEventListener("deviceorientationabsolute", listener));
+    const { alpha, beta, gamma, absolute } = await next("deviceorientationabsolute");
+    assert_array_equals([alpha, beta, gamma, absolute], [null, null, null, true]);
+    await pause(100);
+    assert_equals(count, 1);
+}, "Нет датчиков: одно событие с null");
+
+promise_test(async t => {
+    await permit("granted");
+    await connect(t, ["relative-orientation"]);
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 1, beta: 2, gamma: 3 });
+    let count = 0;
+    const listener = () => ++count;
+    addEventListener("deviceorientation", listener);
+    await pause(100);
+    assert_equals(count, 1);
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 1.01, beta: 2, gamma: 3 });
+    await pause(100);
+    assert_equals(count, 1, "малое изменение");
+    removeEventListener("deviceorientation", listener);
+    await pause(50);
+    const { requestedSamplingFrequency } = await test_driver.get_virtual_sensor_information("relative-orientation");
+    assert_equals(requestedSamplingFrequency, 0, "без слушателей датчик выключен");
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 50, beta: 2, gamma: 3 });
+    await pause(50);
+    assert_equals(count, 1);
+}, "Датчик работает, только пока его слушают");
+
+promise_test(async () => {
+    const changed = new Promise(resolve => screen.orientation.addEventListener("change", resolve, { once: true }));
+    await test_driver.bidi.emulation.set_screen_orientation_override({ screenOrientation: { natural: "portrait", type: "landscape-secondary" } });
+    await changed;
+    assert_array_equals([screen.orientation.type, screen.orientation.angle], ["landscape-secondary", 270]);
+    await test_driver.bidi.emulation.set_screen_orientation_override({ screenOrientation: null });
+}, "Поворот экрана виден странице");
+</script>

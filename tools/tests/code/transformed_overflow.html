@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scrollable overflow of transformed boxes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; }
+.host { position: relative; width: 300px; height: 227px; }
+.host > * { width: 300px; height: 432px; }
+.absolute { position: absolute; top: 0; left: 0; }
+#scroller { width: 300px; height: 300px; overflow: auto; }
+</style>
+<body>
+<div id="scroller"><div class="host" id="host"></div></div>
+<script>
+const host = document.getElementById("host"), scroller = document.getElementById("scroller");
+const height = markup => {
+    host.innerHTML = markup;
+    return host.scrollHeight;
+};
+
+for (const [name, markup, expected] of [
+    ["A box moved above its container", '<div class="absolute" style="transform:translateY(-100%)"></div>', 227],
+    ["A box moved partly above its container", '<div class="absolute" style="transform:translateY(-100px)"></div>', 332],
+    ["A box in flow moved above its container", '<div style="transform:translateY(-100%)"></div>', 227],
+    ["A shrunken box", '<div class="absolute" style="transform:scale(.5)"></div>', 324],
+    ["An enlarged box", '<div class="absolute" style="transform:scale(1, 1.5)"></div>', 540],
+    ["A box inside a moved box", '<div class="absolute" style="transform:translateY(-100%)"><div style="height:100%;transform:scale(1, 2.5)"></div></div>', 324],
+    ["A moved box that hides its overflow", '<div class="absolute" style="overflow:hidden;transform:translateY(-100%)"><div style="height:900px"></div></div>', 227],
+])
+    test(() => assert_equals(height(markup), expected), name);
+
+test(() => {
+    host.innerHTML = '<div class="absolute" style="transform:translateY(-100%)"></div>';
+    scroller.scrollTop = 1000;
+    assert_equals(scroller.scrollTop, 0);
+}, "A container does not scroll to the place a box has left");
+
+test(() => {
+    host.innerHTML = '<div class="absolute"></div>';
+    assert_equals(scroller.scrollHeight, 432);
+    host.firstChild.style.transform = "translateY(-100%)";
+    assert_equals(scroller.scrollHeight, 300);
+    host.firstChild.style.transform = "";
+    assert_equals(scroller.scrollHeight, 432);
+}, "Moving a box changes the scroll height");
+</script>

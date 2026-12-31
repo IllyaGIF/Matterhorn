@@ -1,0 +1,301 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clicks sent by scripts</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+setup({ allow_uncaught_exception: true });
+
+const place = (t, markup) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    t.add_cleanup(() => holder.remove());
+    return holder;
+};
+const record = (target, order, types = ["click", "input", "change"]) => {
+    for (const type of types)
+        target.addEventListener(type, event => order.push(`${type}:${event.target.checked}:${event.isTrusted}:${event.bubbles}:${event.cancelable}:${event.composed}`));
+};
+
+test(t => {
+    const box = place(t, "<input type=checkbox>").firstChild;
+    box.indeterminate = true;
+    box.click();
+    assert_true(box.checked);
+    assert_false(box.indeterminate);
+    box.click();
+    assert_false(box.checked);
+}, "A checkbox without listeners is toggled");
+
+test(t => {
+    const holder = place(t, "<input type=checkbox>"), order = [];
+    record(holder, order);
+    holder.firstChild.click();
+    assert_array_equals(order, ["click:true:false:true:true:true", "input:true:true:true:false:true", "change:true:true:true:false:false"]);
+}, "A checkbox sends click, input and change");
+
+test(t => {
+    const holder = place(t, "<input type=checkbox>"), box = holder.firstChild, order = [];
+    record(holder, order, ["input", "change"]);
+    box.indeterminate = true;
+    box.addEventListener("click", event => {
+        order.push(box.checked, box.indeterminate);
+        event.preventDefault();
+    });
+    box.click();
+    assert_array_equals(order, [true, false]);
+    assert_false(box.checked);
+    assert_true(box.indeterminate);
+}, "A cancelled click restores the checkbox");
+
+test(t => {
+    const box = place(t, "<input type=checkbox>").firstChild, writes = [];
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+    Object.defineProperty(box, "checked", {
+        configurable: true,
+        get() { return native.get.call(this); },
+        set(value) { writes.push(value); native.set.call(this, value); },
+    });
+    box.click();
+    box.addEventListener("click", event => event.preventDefault());
+    box.click();
+    assert_array_equals(writes, []);
+    assert_true(box.checked);
+}, "A click does not call a checked setter of the page");
+
+test(t => {
+    for (const [type, cancels, checked, expected] of [["text", false, true, []], ["text", true, true, []], ["radio", false, true, ["input", "change"]], ["radio", true, false, []]]) {
+        const box = place(t, "<input type=checkbox>").firstChild, order = [];
+        box.addEventListener("click", event => {
+            box.type = type;
+            if (cancels)
+                event.preventDefault();
+        });
+        for (const name of ["input", "change"])
+            box.addEventListener(name, () => order.push(name));
+        box.click();
+        assert_equals(box.checked, checked, `${type} ${cancels}`);
+        assert_array_equals(order, expected, `${type} ${cancels}`);
+    }
+}, "A listener changes the type of a checkbox");
+
+test(t => {
+    const field = place(t, "<input>").firstChild;
+    field.addEventListener("click", () => { field.type = "checkbox"; });
+    field.click();
+    assert_false(field.checked);
+}, "A field that becomes a checkbox during a click is not toggled");
+
+test(t => {
+    const box = place(t, "<input type=checkbox>").firstChild, order = [];
+    for (const type of ["click", "input", "change"])
+        window[`on${type}`] = event => order.push(event.type);
+    t.add_cleanup(() => { window.onclick = window.oninput = window.onchange = null; });
+    box.click();
+    assert_array_equals(order, ["click", "input", "change"]);
+}, "Handlers of the window hear a click on a checkbox");
+
+test(t => {
+    const box = place(t, "<input type=checkbox>").firstChild;
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    assert_true(box.dispatchEvent(event));
+    assert_true(box.checked);
+    assert_equals(event.target, box);
+}, "An event made by the page toggles a checkbox and keeps its target");
+
+test(t => {
+    const box = document.createElement("input"), order = [];
+    box.type = "checkbox";
+    record(box, order);
+    box.click();
+    assert_true(box.checked);
+    assert_equals(order.length, 1);
+}, "A checkbox outside the document sends only click");
+
+test(t => {
+    const holder = place(t, "<input type=checkbox>"), box = holder.firstChild, order = [];
+    box.addEventListener("click", () => box.remove());
+    record(box, order, ["input", "change"]);
+    box.click();
+    assert_array_equals(order, []);
+    assert_true(box.checked);
+}, "A checkbox removed by a listener sends no input or change");
+
+test(t => {
+    const holder = place(t, "<input type=checkbox>"), box = holder.firstChild, order = [];
+    box.addEventListener("click", () => {
+        box.addEventListener("input", () => {
+            order.push("input");
+            holder.addEventListener("change", () => order.push("change"), { once: true });
+        }, { once: true });
+    }, { once: true });
+    box.click();
+    box.click();
+    assert_array_equals(order, ["input", "change"]);
+}, "Listeners added while clicking hear the next events");
+
+test(t => {
+    const holder = place(t, "<input type=checkbox onchange='window.heard = event.type' onclick='window.clicked = this.checked'>");
+    holder.firstChild.click();
+    assert_equals(window.heard, "change");
+    assert_true(window.clicked);
+}, "Handlers written in attributes are called");
+
+test(t => {
+    const holder = place(t, "<div></div>"), host = holder.firstChild, seen = [];
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = "<input type=checkbox>";
+    const box = root.firstChild;
+    for (const type of ["click", "input", "change"]) {
+        root.addEventListener(type, event => seen.push(`root ${type} ${event.target === box} ${event.composedPath().length}`));
+        holder.addEventListener(type, event => seen.push(`holder ${type} ${event.target === host} ${event.composedPath()[0] === box}`));
+    }
+    box.click();
+    assert_array_equals(seen, ["root click true 8", "holder click true true", "root input true 8", "holder input true true", "root change true 2"]);
+}, "Events of a checkbox in a shadow tree");
+
+test(t => {
+    const holder = place(t, "<div></div>"), root = holder.firstChild.attachShadow({ mode: "closed" });
+    root.innerHTML = "<button>x</button>";
+    let kept, first;
+    holder.addEventListener("click", event => {
+        kept = event;
+        first = event.composedPath()[0];
+    });
+    root.firstChild.click();
+    assert_equals(first, holder.firstChild);
+    assert_equals(kept.target, holder.firstChild);
+    assert_equals(kept.currentTarget, null);
+    assert_equals(kept.eventPhase, 0);
+    assert_equals(kept.composedPath().length, 0);
+}, "A closed shadow tree stays hidden");
+
+test(t => {
+    const button = place(t, "<button>x</button>").firstChild, order = [];
+    let count = 0;
+    button.addEventListener("click", () => {
+        order.push(++count);
+        button.click();
+    });
+    button.click();
+    button.click();
+    assert_array_equals(order, [1, 2]);
+}, "A click inside a click on the same element is ignored");
+
+test(t => {
+    const holder = place(t, "<button disabled>x</button><fieldset disabled><input type=checkbox></fieldset>"), order = [];
+    record(holder, order);
+    holder.firstChild.click();
+    holder.querySelector("input").click();
+    assert_array_equals(order, []);
+    assert_false(holder.querySelector("input").checked);
+}, "Disabled controls ignore clicks");
+
+test(t => {
+    const holder = place(t, "<label><span>x</span><input type=checkbox></label>"), box = holder.querySelector("input"), order = [];
+    holder.addEventListener("click", event => order.push(event.target.localName));
+    box.click = () => order.push("page");
+    record(holder, order, ["change"]);
+    holder.querySelector("span").click();
+    assert_array_equals(order, ["span", "input", "change:true:true:true:false:false"]);
+    assert_true(box.checked);
+}, "A label clicks its control");
+
+test(t => {
+    const holder = place(t, "<form><input type=radio name=a checked><input type=radio name=a></form>"), order = [];
+    const [first, second] = holder.querySelectorAll("input");
+    record(holder, order);
+    second.addEventListener("click", event => event.preventDefault(), { once: true });
+    second.click();
+    assert_true(first.checked);
+    assert_equals(order.length, 1);
+    second.click();
+    assert_true(second.checked);
+    assert_false(first.checked);
+    assert_equals(order.length, 4);
+}, "Radio buttons");
+
+test(t => {
+    const holder = place(t, "<form><button>x</button><input type=reset></form>"), form = holder.firstChild, order = [];
+    form.addEventListener("submit", event => {
+        order.push(`submit ${event.submitter.localName}`);
+        event.preventDefault();
+    });
+    form.addEventListener("reset", () => order.push("reset"));
+    form.querySelector("button").click();
+    form.querySelector("input").click();
+    const free = document.createElement("button");
+    free.addEventListener("click", () => form.append(free));
+    free.click();
+    assert_array_equals(order, ["submit button", "reset", "submit button"]);
+}, "Buttons submit and reset a form, also when a listener puts them there");
+
+test(t => {
+    const holder = place(t, "<details><summary>x</summary></details>");
+    holder.querySelector("summary").click();
+    assert_true(holder.firstChild.open);
+}, "A summary opens its details");
+
+promise_test(async t => {
+    const box = place(t, "<input type=checkbox>").firstChild, order = [];
+    for (const type of ["click", "change"]) {
+        for (const name of ["a", "b"]) {
+            box.addEventListener(type, () => {
+                order.push(type + name);
+                Promise.resolve().then(() => order.push("then"));
+            });
+        }
+    }
+    const expected = ["clicka", "clickb", "changea", "changeb"];
+    box.click();
+    assert_array_equals(order, expected);
+    await null;
+    order.length = 0;
+    setTimeout(box.click.bind(box), 0);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert_array_equals(order, [...expected, "then", "then", "then", "then"]);
+}, "Promises wait until the click is over");
+
+promise_test(async t => {
+    const holder = place(t, "<input type=checkbox><img>"), order = [], image = holder.lastChild;
+    for (const name of ["a", "b"]) {
+        image.addEventListener("load", () => {
+            holder.firstChild.click();
+            order.push(name);
+            Promise.resolve().then(() => order.push(`${name}-promise`));
+        });
+    }
+    const done = new Promise(resolve => image.addEventListener("load", () => setTimeout(resolve, 0)));
+    image.src = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
+    await done;
+    assert_array_equals(order, ["a", "a-promise", "b", "b-promise"]);
+}, "A click in a listener does not hold the promises of the outer event");
+
+test(t => {
+    const box = place(t, "<input type=checkbox>").firstChild, order = [];
+    window.addEventListener("error", event => {
+        order.push(event.message.includes("expected"));
+        event.preventDefault();
+    }, { once: true });
+    box.addEventListener("click", () => { throw new Error("expected"); });
+    record(box, order, ["change"]);
+    box.click();
+    assert_array_equals(order, [true, "change:true:true:true:false:false"]);
+}, "An error in a listener does not stop the click");
+
+test(t => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    const box = frame.contentDocument.createElement("input"), order = [];
+    box.type = "checkbox";
+    frame.contentDocument.body.append(box);
+    record(frame.contentDocument, order);
+    box.click();
+    box.click();
+    assert_false(box.checked);
+    assert_equals(order.length, 6);
+}, "A checkbox of another window");
+</script>

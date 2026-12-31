@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rules for slotted elements</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const host = (styles, light, shadow = "<slot></slot>") => {
+    const element = document.createElement("div");
+    element.innerHTML = light;
+    element.attachShadow({ mode: "open" }).innerHTML = `<style>${styles}</style>${shadow}`;
+    document.body.append(element);
+    return element;
+};
+const color = element => getComputedStyle(element).color;
+const red = "rgb(255, 0, 0)", green = "rgb(0, 128, 0)", blue = "rgb(0, 0, 255)";
+for (const selector of ["*", "p", ".item", "#one", "[data-kind]", ":not([slot])", "p.item", ":is(p, b)"]) {
+    test(t => {
+        const element = host(`::slotted(${selector}) { color: green }`, "<p id=one class=item data-kind=a>text</p>");
+        t.add_cleanup(() => element.remove());
+        assert_equals(color(element.firstChild), green);
+    }, `::slotted(${selector})`);
+}
+test(t => {
+    const element = host("::slotted(p) { color: green }", "<p><b>inner</b></p><i>other</i><p slot=missing></p>");
+    t.add_cleanup(() => element.remove());
+    const [first, other, unassigned] = element.children;
+    assert_equals(color(first), green);
+    assert_equals(color(first.firstChild), green, "inherited");
+    assert_not_equals(color(other), green);
+    assert_not_equals(color(unassigned), green);
+}, "Only assigned elements match");
+test(t => {
+    const element = host("::slotted(b) { color: red }", "", "<slot><b>fallback</b></slot>");
+    t.add_cleanup(() => element.remove());
+    assert_not_equals(color(element.shadowRoot.querySelector("b")), red);
+}, "Fallback content is not slotted");
+test(t => {
+    const element = host(".a::slotted(p) { color: red } :host(.on) .b::slotted(p) { color: green }", "<p slot=x></p><p slot=y></p>",
+        "<slot class=a name=x></slot><slot class=b name=y></slot>");
+    t.add_cleanup(() => element.remove());
+    assert_equals(color(element.children[0]), red);
+    assert_not_equals(color(element.children[1]), green);
+    element.className = "on";
+    assert_equals(color(element.children[1]), green);
+    element.shadowRoot.querySelector(".a").className = "b";
+    assert_equals(color(element.children[0]), green);
+}, "The slot itself can be selected and changed");
+test(t => {
+    const element = host("::slotted(.on) { color: green } ::slotted([slot=x]) { color: blue }", "<p></p>", "<slot></slot><slot name=x></slot>");
+    t.add_cleanup(() => element.remove());
+    const child = element.firstChild;
+    child.className = "on";
+    assert_equals(color(child), green);
+    child.slot = "x";
+    assert_equals(color(child), blue);
+    child.slot = "none";
+    assert_not_equals(color(child), blue);
+    element.shadowRoot.lastChild.name = "none";
+    assert_equals(color(child), green);
+    child.remove();
+    child.removeAttribute("slot");
+    element.append(child);
+    assert_equals(color(child), green);
+}, "Changes of the element and its slot");
+test(t => {
+    const sheet = document.createElement("style");
+    sheet.textContent = ".outer { color: blue } .important { color: red !important }";
+    const element = host("::slotted(#id.outer) { color: red } ::slotted(.important) { color: green !important }", "<p id=id class=outer></p><p class=important></p>");
+    t.add_cleanup(() => { sheet.remove(); element.remove(); });
+    document.head.append(sheet);
+    assert_equals(color(element.children[0]), blue);
+    assert_equals(color(element.children[1]), green);
+}, "The outer tree wins, for important declarations the inner one");
+test(t => {
+    const element = host("::slotted(p) { color: green; font-size: 30px }", "<p></p>",
+        "<section><slot></slot></section>");
+    t.add_cleanup(() => element.remove());
+    const section = element.shadowRoot.querySelector("section");
+    section.attachShadow({ mode: "open" }).innerHTML = "<style>::slotted(*) { color: red; font-size: 20px; opacity: .5 }</style><slot></slot>";
+    const style = getComputedStyle(element.firstChild);
+    assert_equals(style.color, green);
+    assert_equals(style.fontSize, "30px");
+    assert_equals(style.opacity, "0.5");
+}, "Nested slots: the outer shadow tree wins");
+test(t => {
+    const element = host("", "<p>text</p>", "<section><slot id=inner></slot></section>");
+    t.add_cleanup(() => element.remove());
+    const root = element.shadowRoot.querySelector("section").attachShadow({ mode: "open" });
+    root.innerHTML = "<style>::slotted(#inner) { color: red } ::slotted(p) { opacity: .5 }</style><slot></slot>";
+    assert_not_equals(color(element.shadowRoot.getElementById("inner")), red);
+    assert_equals(getComputedStyle(element.firstChild).opacity, "0.5");
+}, "A slot passed on to another slot is not a slotted element");
+test(t => {
+    const element = host("::slotted(p)::before { content: 'x'; color: green }", "<p></p>");
+    t.add_cleanup(() => element.remove());
+    assert_equals(getComputedStyle(element.firstChild, "::before").content, '"x"');
+    assert_equals(getComputedStyle(element.firstChild, "::before").color, green);
+}, "Generated content of a slotted element");
+test(t => {
+    const element = host("", "<p></p>");
+    t.add_cleanup(() => element.remove());
+    const sheet = new CSSStyleSheet();
+    element.shadowRoot.adoptedStyleSheets = [sheet];
+    const initial = color(element.firstChild);
+    sheet.replaceSync("::slotted(p) { color: green }");
+    assert_equals(color(element.firstChild), green);
+    sheet.deleteRule(0);
+    assert_equals(color(element.firstChild), initial);
+}, "Adopted style sheets");
+test(t => {
+    const sheet = document.createElement("style");
+    sheet.textContent = "::slotted(p) { color: red } ::slotted(p) b, p { color: red } p { color: green } ::slotted(a b), i { color: red } ::slotted(a, b), i { color: red }";
+    document.head.append(sheet);
+    const element = host("", "<p></p><i></i>");
+    t.add_cleanup(() => { sheet.remove(); element.remove(); });
+    assert_equals(color(element.children[0]), green);
+    assert_not_equals(color(element.children[1]), red);
+    assert_equals(document.querySelector("::slotted(p)"), null);
+}, "Outside a shadow tree and with invalid arguments nothing matches");
+test(t => {
+    const element = host("::slotted(ul) { display: grid; grid-auto-flow: column; margin: 0 !important }", "<ul style='padding:0'><li>1<li>2</ul>");
+    t.add_cleanup(() => element.remove());
+    const [first, second] = element.querySelectorAll("li");
+    assert_equals(first.offsetTop, second.offsetTop);
+    assert_equals(getComputedStyle(element.firstChild).marginTop, "0px");
+}, "A slotted list laid out as a grid");
+</script>

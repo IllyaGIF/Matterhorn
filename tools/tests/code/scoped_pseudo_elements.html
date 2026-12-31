@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pseudo-elements in scoped rules</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+b::before { content: "x"; color: rgb(255, 0, 0) }
+::placeholder { color: rgb(255, 0, 0) }
+@scope (.start) to (.end) {
+    b::before { color: rgb(0, 128, 0) }
+    ::placeholder { color: rgb(0, 128, 0) }
+}
+</style>
+<body>
+<div class=start><b></b><input placeholder=x><div class=end><b></b><input placeholder=x></div></div>
+<div id=late><b></b><input placeholder=x></div>
+<script>
+const red = "rgb(255, 0, 0)", green = "rgb(0, 128, 0)";
+const colors = parent => [getComputedStyle(parent.querySelector(":scope > b"), "::before").color, getComputedStyle(parent.querySelector(":scope > input"), "::placeholder").color];
+test(() => assert_array_equals(colors(document.querySelector(".start")), [green, green]), "Inside the scope");
+test(() => assert_array_equals(colors(document.querySelector(".end")), [red, red]), "Below its limit");
+test(() => {
+    const late = document.getElementById("late");
+    assert_array_equals(colors(late), [red, red]);
+    late.className = "start";
+    assert_array_equals(colors(late), [green, green]);
+    late.className = "";
+    assert_array_equals(colors(late), [red, red]);
+}, "A scope that appears later");
+</script>

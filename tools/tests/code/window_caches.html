@@ -1,0 +1,226 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>Code that ran many times before a window changed its origin</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const sameOrigin = new URL("support/window_peer.html", location);
+const otherOrigin = new URL(sameOrigin);
+otherOrigin.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const outcome = action => {
+    try {
+        const value = action();
+        return typeof value === "object" && value !== null || typeof value === "function" ? typeof value : String(value);
+    } catch (error) {
+        return error.name;
+    }
+};
+let serial = 0;
+const message = accept => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (accept(event)) {
+        removeEventListener("message", listen);
+        resolve(event.data);
+    }
+}));
+const ready = (target, query) => message(event => event.source === target() && event.data.ready === query);
+const address = (base, query) => Object.assign(new URL(base), { search: query }).href;
+const openFrame = async (t, base, attributes = {}, query = "?" + ++serial) => {
+    const frame = document.createElement("iframe");
+    for (const name in attributes)
+        frame.setAttribute(name, attributes[name]);
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    await loaded;
+    return frame;
+};
+const go = async (frame, base, query = "?" + ++serial) => {
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    await loaded;
+};
+const repeat = action => {
+    let last;
+    for (let round = 0; round < 60000; ++round)
+        last = action(round);
+    return last;
+};
+const readers = `window.shared = 7; window.list = [1, 2, 3];
+    const container = parent;
+    window.readParent = () => container.shared;
+    window.writeParent = value => { container.written = value; };
+    window.readBare = () => shared;
+    window.readWindow = () => window.shared;
+    window.readGlobal = () => globalThis.shared;
+    window.readKeyed = key => window[key];
+    window.readReceiver = Function("return this.shared");
+    window.writeWindow = value => { window.shared = value; };
+    window.repeat = ${repeat};`;
+window.shared = "outer";
+const warmFrame = async (t, attributes) => {
+    const frame = await openFrame(t, sameOrigin, attributes);
+    frame.contentWindow.eval(readers);
+    return frame;
+};
+promise_test(async t => {
+    const frame = await warmFrame(t), target = frame.contentWindow;
+    const accesses = {
+        "a read": () => target.shared,
+        "a write": () => { target.shared = 7; },
+        "a keyed read": round => target[["shared", "list"][round & 1]],
+        "a keyed write": round => { target[["shared", "other"][round & 1]] = 7; },
+        "in": () => "shared" in target,
+        "a call": () => target.readBare(),
+        "an accessor": () => target.document,
+        "a method of the window": () => target.getSelection(),
+        "a destructuring": () => { const { shared } = target; return shared; },
+        "a spread": () => ({ ...target.list }),
+        "a descriptor": () => Object.getOwnPropertyDescriptor(target, "shared"),
+        "a getter of ours": () => Object.getOwnPropertyDescriptor(window, "document").get.call(target),
+        "Reflect.get": () => Reflect.get(target, "shared"),
+        "an inherited read": () => Object.create(target).shared,
+        "super": (() => { const object = { __proto__: target, read() { return super.shared; } }; return () => object.read(); })(),
+    };
+    for (const name in accesses)
+        repeat(accesses[name]);
+    const own = target.shared;
+    await go(frame, otherOrigin);
+    for (const name in accesses)
+        assert_equals(outcome(accesses[name]), "SecurityError", name);
+    assert_equals(own, 7);
+    await go(frame, sameOrigin);
+    assert_equals(accesses["a read"](), undefined);
+    target.shared = 8;
+    assert_equals(accesses["a read"](), 8);
+    assert_equals(accesses["an inherited read"](), 8);
+    assert_equals(accesses.super(), 8);
+}, "Warm accesses to a window are refused once it belongs to another origin");
+promise_test(async t => {
+    const targets = [];
+    for (let index = 0; index < 12; ++index) {
+        const frame = await openFrame(t, sameOrigin);
+        for (let extra = 0; extra < index; ++extra)
+            frame.contentWindow["extra" + extra] = extra;
+        frame.contentWindow.shared = index;
+        targets.push(frame);
+    }
+    const windows = targets.map(frame => frame.contentWindow);
+    const read = target => target.shared, write = (target, value) => { target.shared = value; };
+    repeat(round => read(windows[round % windows.length]));
+    repeat(round => write(windows[round % windows.length], round % windows.length));
+    await go(targets[5], otherOrigin);
+    windows.forEach((target, index) => {
+        assert_equals(outcome(() => read(target)), index === 5 ? "SecurityError" : String(index), "read " + index);
+        assert_equals(outcome(() => write(target, index)), index === 5 ? "SecurityError" : "undefined", "write " + index);
+    });
+}, "One access that serves many windows refuses only the foreign one");
+for (const [kind, base] of [["the same origin", sameOrigin], ["another origin", otherOrigin]]) {
+    promise_test(async t => {
+        const frame = await warmFrame(t), target = frame.contentWindow, foreign = base === otherOrigin;
+        const { readParent, writeParent, readBare, readWindow, readGlobal, readKeyed, readReceiver, writeWindow, repeat: within } = target;
+        for (const action of [readParent, writeParent, readBare, readWindow, readGlobal, readReceiver])
+            within(action);
+        within(() => readKeyed("shared"));
+        within(() => writeWindow(7));
+        await go(frame, base);
+        const expected = foreign ? "SecurityError" : "undefined";
+        for (const [name, action] of Object.entries({ readWindow, readGlobal, readReceiver, readKeyed: () => readKeyed("shared") }))
+            assert_equals(outcome(action), expected, name);
+        assert_equals(outcome(() => writeWindow(9)), expected, "writeWindow");
+        assert_equals(readBare(), 7, "a former variable");
+        assert_equals(outcome(readParent), "outer", "readParent");
+        writeParent(kind);
+        assert_equals(window.written, kind);
+        if (!foreign)
+            assert_equals(target.shared, 9);
+    }, "Functions of a former document after its frame went to " + kind);
+}
+promise_test(async t => {
+    const frame = await openFrame(t, otherOrigin), target = frame.contentWindow;
+    const read = () => { try { return target.shared; } catch (error) { return error.name; } };
+    assert_equals(repeat(read), "SecurityError");
+    await go(frame, sameOrigin);
+    target.shared = 5;
+    assert_equals(repeat(read), 5);
+    await go(frame, otherOrigin);
+    assert_equals(repeat(read), "SecurityError");
+}, "A warm refusal ends when the window returns to our origin");
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin), target = frame.contentWindow, opaque = await openFrame(t, sameOrigin, { sandbox: "allow-scripts" });
+    target.shared = 5;
+    const read = object => object.shared;
+    assert_equals(repeat(() => read(target)), 5);
+    assert_equals(outcome(() => read(opaque.contentWindow)), "SecurityError");
+}, "A warm access refuses a window with an opaque origin");
+promise_test(async t => {
+    const windows = [], documents = [], functions = [];
+    const read = target => target.shared;
+    for (let round = 0; round < 60; ++round) {
+        const frame = await openFrame(t, round % 3 === 2 ? otherOrigin : sameOrigin), target = frame.contentWindow;
+        if (round % 3 !== 2) {
+            target.shared = round;
+            target.self_ = target;
+            for (let turn = 0; turn < 2000; ++turn)
+                read(target);
+            documents.push(new WeakRef(target.document));
+            functions.push(new WeakRef(target.readGlobals));
+        }
+        windows.push(new WeakRef(target));
+        frame.remove();
+    }
+    const alive = list => list.filter(reference => reference.deref() !== undefined).length;
+    for (let round = 0; round < 80 && Math.max(alive(windows), alive(documents), alive(functions)) > 5; ++round) {
+        Array.from({ length: 40 }, () => new Array(50000).fill(round));
+        await new Promise(resolve => t.step_timeout(resolve, 20));
+    }
+    assert_less_than_equal(alive(documents), 5, "documents");
+    assert_less_than_equal(alive(functions), 5, "functions");
+    assert_less_than_equal(alive(windows), 5, "windows");
+}, "Windows of removed frames are collected");
+for (const [kind, change] of [
+    ["an address that does not answer", frame => { frame.src = "http://127.0.0.1:1/"; }],
+    ["a sandboxed document", frame => { frame.setAttribute("sandbox", "allow-scripts"); frame.src = address(sameOrigin, "?" + ++serial); }],
+    ["a sandboxed document without scripts", frame => { frame.setAttribute("sandbox", ""); frame.src = address(sameOrigin, "?" + ++serial); }],
+]) {
+    promise_test(async t => {
+        const frame = await openFrame(t, sameOrigin), target = frame.contentWindow, former = target.document;
+        target.shared = 5;
+        const read = () => target.shared;
+        assert_equals(repeat(read), 5);
+        const loaded = new Promise(resolve => { frame.onload = resolve; });
+        change(frame);
+        await Promise.race([loaded, new Promise(resolve => t.step_timeout(resolve, 1500))]);
+        assert_equals(outcome(read), "SecurityError");
+        assert_equals(outcome(() => target.document), "SecurityError");
+        assert_true(frame.contentWindow === target);
+        assert_equals(frame.contentDocument, null);
+        assert_equals(former.defaultView, null);
+        frame.removeAttribute("sandbox");
+        await go(frame, sameOrigin);
+        assert_equals(read(), undefined);
+    }, "A window that went to " + kind);
+}
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin), target = frame.contentWindow;
+    target.shared = 5;
+    frame.remove();
+    assert_equals(target.shared, 5);
+    assert_true(target.closed);
+}, "A window whose frame was removed keeps its last document");
+promise_test(async t => {
+    const name = "?" + ++serial, opened = window.open(address(sameOrigin, name));
+    t.add_cleanup(() => opened.close());
+    await message(event => event.source === opened && event.data.ready === name);
+    opened.shared = 5;
+    const read = () => opened.shared;
+    assert_equals(repeat(read), 5);
+    opened.location.href = "http://127.0.0.1:1/";
+    for (let turn = 0; turn < 100 && outcome(read) === "5"; ++turn)
+        await new Promise(resolve => t.step_timeout(resolve, 30));
+    assert_equals(outcome(read), "SecurityError");
+    assert_false(opened.closed);
+}, "An opened window that went to an address that does not answer");
+</script>

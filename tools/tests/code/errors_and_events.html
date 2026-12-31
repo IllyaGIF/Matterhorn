@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reported errors, events and abort signals</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+setup({ allow_uncaught_exception: true });
+
+promise_test(async () => {
+    const failure = new RangeError("expected");
+    const seen = new Promise(resolve => addEventListener("error", resolve, { once: true }));
+    const target = new EventTarget();
+    target.addEventListener("probe", () => { throw failure; });
+    target.dispatchEvent(new Event("probe"));
+    const event = await seen;
+    assert_true(event instanceof ErrorEvent);
+    assert_true(event.isTrusted);
+    assert_equals(event.error, failure);
+    assert_true(event.message.includes("expected"));
+    assert_greater_than(event.lineno, 0);
+}, "An error in a listener reaches the window");
+
+test(() => {
+    let received = null;
+    onerror = function () { received = arguments; return true; };
+    const event = new ErrorEvent("error", { message: "m", filename: "f", lineno: 3, colno: 4, error: 5, cancelable: true });
+    dispatchEvent(event);
+    onerror = null;
+    assert_array_equals(received, ["m", "f", 3, 4, 5]);
+    assert_true(event.defaultPrevented);
+}, "window.onerror receives five arguments and can cancel");
+
+test(() => {
+    const target = new EventTarget();
+    let calls = 0;
+    const listener = { handleEvent() { ++calls; } };
+    target.addEventListener("probe", listener);
+    target.dispatchEvent(new Event("probe"));
+    assert_equals(calls, 1);
+    assert_throws_js(TypeError, () => target.addEventListener("probe", listener, { signal: null }));
+}, "Listener objects and options");
+
+test(() => {
+    const first = new AbortController(), second = new AbortController();
+    const signal = AbortSignal.any([first.signal, second.signal]);
+    let count = 0;
+    signal.onabort = () => ++count;
+    second.abort("reason");
+    first.abort("other");
+    assert_true(signal.aborted);
+    assert_equals(signal.reason, "reason");
+    assert_equals(count, 1);
+}, "AbortSignal.any follows its sources");
+
+test(() => {
+    for (const name of ["matches", "closest", "querySelector", "querySelectorAll"]) {
+        assert_throws_dom("SyntaxError", () => document.body[name]("["));
+        assert_throws_js(TypeError, () => document.body[name]());
+    }
+}, "Invalid selectors throw a DOMException");
+
+test(() => {
+    const element = document.createElement("div");
+    element.className = "a b";
+    assert_equals(element.classList[0], "a");
+    assert_equals(element.classList[1], "b");
+    assert_equals(element.classList[2], undefined);
+    assert_true(1 in element.classList);
+    assert_array_equals([].slice.call(element.classList), ["a", "b"]);
+    assert_array_equals([...element.classList], ["a", "b"]);
+    const link = document.createElement("a");
+    link.rel = "noopener";
+    assert_true(link.relList.contains("noopener"));
+}, "Token lists are indexed");
+
+test(() => {
+    const xhtml = new DOMParser().parseFromString("<html xmlns='http://www.w3.org/1999/xhtml'/>", "application/xhtml+xml");
+    assert_equals(xhtml.createElement("DIV").localName, "DIV");
+    assert_equals(xhtml.createElement("DIV").namespaceURI, "http://www.w3.org/1999/xhtml");
+    assert_equals(new Document().createElement("DIV").namespaceURI, null);
+    assert_equals(document.createElementNS("urn:example", "Abc:Foo").prefix, "Abc");
+}, "Element names in XML documents");
+</script>
+</body>

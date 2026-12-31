@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styles that only repaint, changed together with the tree</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+#list { width: 300px; list-style: none; margin: 0; padding: 0; }
+#list li { height: 30px; }
+#list input { appearance: none; width: 20px; height: 20px; margin: 0; }
+#list label { background-image: linear-gradient(white, white); }
+#list input:checked + label { background-image: linear-gradient(red, blue); }
+#list .done label { color: gray; text-decoration: line-through; }
+#list .tall { height: 50px; }
+#list .marked::before { content: "marked"; display: block; height: 12px; }
+#list input.wide:checked { width: 60px; }
+#collapsed { border-collapse: collapse; }
+#collapsed td { border: 2px solid black; padding: 0; width: 40px; height: 40px; }
+#collapsed .thick { border-width: 10px; }
+</style>
+<body>
+<ul id="list"><li><input type="checkbox"><label>first</label></li><li><input type="checkbox"><label>second</label></li><li><input type="checkbox"><label>third</label></li></ul>
+<div id="count">none</div>
+<table id="collapsed"><tr><td>a</td></tr></table>
+<script>
+const byId = id => document.getElementById(id);
+const items = () => [...byId("list").children];
+const tops = () => items().map(item => item.getBoundingClientRect().top);
+const start = tops();
+
+function reset() {
+    for (const item of items()) {
+        item.className = "";
+        item.firstChild.checked = false;
+        item.firstChild.className = "";
+        item.style.cssText = "";
+    }
+    byId("count").textContent = "none";
+    return tops();
+}
+
+test(() => {
+    for (const item of items()) {
+        item.className = "done";
+        item.firstChild.checked = true;
+    }
+    byId("count").textContent = "three";
+    assert_array_equals(tops(), start);
+    const label = items()[1].lastChild;
+    assert_equals(getComputedStyle(label).textDecorationLine, "line-through");
+    assert_equals(getComputedStyle(label).color, "rgb(128, 128, 128)");
+    assert_equals(document.elementFromPoint(5, 5), items()[0].firstChild);
+}, "Repainted items keep their places while the tree changes elsewhere");
+
+test(() => {
+    reset();
+    items()[0].className = "done tall";
+    items()[1].className = "done";
+    byId("count").textContent = "two";
+    assert_array_equals(tops(), [start[0], start[1] + 20, start[2] + 20]);
+    items()[0].className = "";
+    byId("count").textContent = "one";
+    assert_array_equals(tops(), start);
+}, "A size changed next to a repainted item is laid out");
+
+test(() => {
+    reset();
+    const before = items()[0].lastChild.getBoundingClientRect().top;
+    items()[0].className = "done marked";
+    byId("count").textContent = "marked";
+    assert_equals(items()[0].lastChild.getBoundingClientRect().top, before + 12);
+    items()[0].className = "";
+    byId("count").textContent = "plain";
+    assert_equals(items()[0].lastChild.getBoundingClientRect().top, before);
+}, "Generated content appears and leaves");
+
+test(() => {
+    reset();
+    const box = items()[0].firstChild;
+    box.className = "wide";
+    byId("count").textContent = "wide";
+    assert_equals(box.getBoundingClientRect().width, 20);
+    byId("count").textContent = "checked";
+    box.checked = true;
+    assert_equals(box.getBoundingClientRect().width, 60);
+    box.checked = false;
+    assert_equals(box.getBoundingClientRect().width, 20);
+}, "A checked box follows the size of its checked style");
+
+test(() => {
+    reset();
+    const item = items()[0];
+    item.style.color = "red";
+    assert_equals(getComputedStyle(item).color, "rgb(255, 0, 0)");
+    item.style.color = "blue";
+    item.style.height = "44px";
+    byId("count").textContent = "twice";
+    assert_equals(items()[1].getBoundingClientRect().top, start[1] + 14);
+    item.style.display = "none";
+    item.style.backgroundColor = "green";
+    byId("count").textContent = "hidden";
+    assert_equals(items()[1].getBoundingClientRect().top, start[0]);
+    item.style.display = "";
+    item.style.height = "";
+    byId("count").textContent = "shown";
+    assert_array_equals(tops(), start);
+}, "Several changes between two layouts add up");
+
+test(() => {
+    const cell = document.querySelector("#collapsed td");
+    const sizes = () => {
+        const table = byId("collapsed").getBoundingClientRect();
+        return [table.width, table.height, cell.getBoundingClientRect().width];
+    };
+    assert_array_equals(sizes(), [44, 44, 42]);
+    cell.style.borderColor = "red";
+    byId("count").textContent = "red";
+    assert_array_equals(sizes(), [44, 44, 42]);
+    cell.className = "thick";
+    byId("count").textContent = "thick";
+    assert_array_equals(sizes(), [60, 60, 50]);
+    cell.className = "";
+    byId("count").textContent = "thin";
+    assert_array_equals(sizes(), [44, 44, 42]);
+}, "Collapsed borders");
+</script>

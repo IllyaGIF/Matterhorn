@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Streams of data</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const text = "0123456789".repeat(20000);
+const address = t => {
+    const url = URL.createObjectURL(new Blob([text]));
+    t.add_cleanup(() => URL.revokeObjectURL(url));
+    return url;
+};
+
+promise_test(async t => {
+    const response = await fetch(address(t));
+    let length = 0;
+    for await (const chunk of response.body)
+        length += chunk.byteLength;
+    assert_equals(length, text.length);
+    assert_true(response.bodyUsed);
+}, "A response is read with an asynchronous loop");
+
+promise_test(async t => {
+    const response = await fetch(address(t));
+    const copy = response.clone();
+    const [first, second] = await Promise.all([response.text(), copy.arrayBuffer()]);
+    assert_equals(first, text);
+    assert_equals(second.byteLength, text.length);
+}, "Both copies of a response have the whole body");
+
+promise_test(async t => {
+    const reader = (await fetch(address(t))).body.getReader({ mode: "byob" });
+    const { value } = await reader.read(new Uint8Array(16));
+    assert_equals(new TextDecoder().decode(value), text.slice(0, 16));
+    await reader.cancel();
+    await reader.closed;
+}, "A response fills the memory of the caller");
+
+promise_test(async t => {
+    const controller = new AbortController();
+    const response = await fetch(address(t), { signal: controller.signal });
+    const reader = response.body.getReader();
+    controller.abort();
+    await promise_rejects_dom(t, "AbortError", (async () => {
+        while (!(await reader.read()).done);
+    })());
+}, "Stopping a request stops its body");
+
+promise_test(async t => {
+    const failure = new Error("source");
+    const [first, second] = new ReadableStream({ pull() { throw failure; } }).tee();
+    await promise_rejects_exactly(t, failure, first.getReader().read());
+    await promise_rejects_exactly(t, failure, second.getReader().read());
+}, "An error reaches both branches");
+
+promise_test(async () => {
+    const upper = new TransformStream({ transform(chunk, controller) { controller.enqueue(chunk.map(byte => byte - 32)); } });
+    const stream = new Response("letters").body.pipeThrough(upper);
+    assert_equals(await new Response(stream).text(), "LETTERS");
+}, "A body passes through a transformation");
+
+promise_test(async () => {
+    Object.defineProperty(Object.prototype, "then", { configurable: true, get() { throw new Error("then was read"); } });
+    try {
+        const body = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([111, 107])); controller.close(); } });
+        const reading = new Response(body).text();
+        delete Object.prototype.then;
+        assert_equals(await reading, "ok");
+    } finally {
+        delete Object.prototype.then;
+    }
+}, "Reading a body does not depend on changed prototypes");
+</script>

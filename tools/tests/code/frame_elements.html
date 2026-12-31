@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Custom elements that move between a page and its frames</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="host"></div>
+<iframe id="frame" srcdoc="<div id=target></div>"></iframe>
+<iframe id="other" srcdoc="<div id=target></div>"></iframe>
+<script>
+const host = document.getElementById("host"), frame = document.getElementById("frame"), other = document.getElementById("other");
+let log = [];
+const place = element => element.ownerDocument === document ? "page" : element.ownerDocument === frame.contentDocument ? "frame" : "other";
+const callbacks = {
+    connectedCallback() { log.push("connected " + place(this)); },
+    disconnectedCallback() { log.push("disconnected"); },
+    adoptedCallback(from, to) { log.push("adopted " + (from === document ? "page" : "frame") + " " + (to === document ? "page" : "frame")); },
+    attributeChangedCallback(name, before, after) { log.push(`${name} ${before} ${after}`); },
+};
+class Moving extends HTMLElement { static observedAttributes = ["value"]; }
+class MovingButton extends HTMLButtonElement { static observedAttributes = ["value"]; }
+for (const base of [Moving, MovingButton])
+    Object.assign(base.prototype, callbacks);
+customElements.define("x-moving", Moving);
+customElements.define("x-button", MovingButton, { extends: "button" });
+const taken = action => {
+    log = [];
+    action();
+    return log;
+};
+const loaded = new Promise(resolve => addEventListener("load", resolve));
+const target = place => place.contentDocument.getElementById("target");
+
+for (const [kind, create] of [["autonomous", () => document.createElement("x-moving")], ["built-in", () => document.createElement("button", { is: "x-button" })]]) {
+    promise_test(async () => {
+        await loaded;
+        const element = create(), inside = target(frame);
+        host.append(element);
+        assert_array_equals(taken(() => inside.append(element)), ["disconnected", "adopted page frame", "connected frame"]);
+        assert_equals(element.parentNode, inside);
+        assert_array_equals(taken(() => element.setAttribute("value", "1")), ["value null 1"]);
+        assert_array_equals(taken(() => host.append(element)), ["disconnected", "adopted frame page", "connected page"]);
+        assert_equals(element.parentNode, host);
+        assert_equals(element.ownerDocument, document);
+        assert_array_equals(taken(() => element.setAttribute("value", "2")), ["value 1 2"]);
+        assert_array_equals(taken(() => element.remove()), ["disconnected"]);
+    }, `An ${kind} element goes to a frame and back`);
+}
+
+for (const [name, insert] of Object.entries({
+    append: (parent, node) => parent.append(node),
+    appendChild: (parent, node) => parent.appendChild(node),
+    insertBefore: (parent, node) => parent.insertBefore(node, null),
+    prepend: (parent, node) => parent.prepend(node),
+    replaceChildren: (parent, node) => parent.replaceChildren(node),
+    replaceChild: (parent, node) => parent.replaceChild(node, parent.appendChild(parent.ownerDocument.createElement("i"))),
+    "append with text": (parent, node) => parent.append("a", node),
+    insertAdjacentElement: (parent, node) => parent.insertAdjacentElement("beforeend", node),
+    adoptNode: (parent, node) => { parent.ownerDocument.adoptNode(node); parent.append(node); },
+}))
+    promise_test(async () => {
+        await loaded;
+        const element = document.createElement("x-moving");
+        for (const parent of [target(frame), host, target(other), target(frame), host]) {
+            insert(parent, element);
+            assert_equals(element.parentNode, parent);
+            assert_equals(element.ownerDocument, parent.ownerDocument);
+        }
+        element.remove();
+        host.textContent = "";
+    }, `${name} moves an element between the page and two frames`);
+
+promise_test(async () => {
+    await loaded;
+    const parent = document.createElement("p"), element = document.createElement("x-moving");
+    parent.append(element);
+    host.append(parent);
+    assert_array_equals(taken(() => target(frame).append(parent)), ["disconnected", "adopted page frame", "connected frame"]);
+    assert_array_equals(taken(() => parent.remove()), ["disconnected"]);
+    assert_array_equals(taken(() => host.append(parent)), ["adopted frame page", "connected page"]);
+    parent.remove();
+}, "An element moves inside its parent");
+
+promise_test(async () => {
+    await loaded;
+    const element = document.createElement("x-moving");
+    target(frame).append(element);
+    log = [];
+    const copy = document.importNode(element, true);
+    assert_true(copy instanceof Moving);
+    assert_equals(copy.ownerDocument, document);
+    assert_equals(element.parentNode, target(frame));
+    element.remove();
+}, "importNode copies an element that lives in a frame");
+</script>

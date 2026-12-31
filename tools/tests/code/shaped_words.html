@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Words keep their shape when they are used again</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const samples = {
+    "ASCII": "Plain words with fi and ffl inside",
+    "Latin-1": "Caf\u00e9 na\u00efve \u00a9 stra\u00dfe",
+    "typographic marks": "\u201cQuoted\u201d \u2014 it\u2019s done\u2026",
+    "Cyrillic": "\u041f\u0440\u0438\u0432\u0435\u0442 \u0434\u0440\u0443\u0437\u044c\u044f",
+    "combining marks": "e\u0301a\u0308 z\u0335o\u0302\u0301 y",
+    "pairs of code units": "go \ud83d\ude00 \ud835\udc00\ud835\udc01 end",
+    "joined emoji": "a \ud83d\udc69\u200d\ud83d\udcbb b",
+    "right to left": "\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645 \u05e9\u05dc\u05d5\u05dd",
+    "mixed": "abc \u0391\u03b2\u03b3 \u00e9\u201d x",
+};
+const edges = (text, style) => {
+    const block = document.createElement("div");
+    block.style.cssText = `position:absolute;white-space:pre;${style}`;
+    block.textContent = text;
+    document.body.append(block);
+    const range = document.createRange(), result = [block.getBoundingClientRect().width];
+    for (let index = 0; index < text.length; ++index) {
+        range.setStart(block.firstChild, index);
+        range.setEnd(block.firstChild, index + 1);
+        const box = range.getBoundingClientRect();
+        result.push(box.left - block.getBoundingClientRect().left, box.width);
+    }
+    block.remove();
+    return result.map(value => value.toFixed(3)).join();
+};
+const styles = ["font:16px sans-serif", "font:bold 16px sans-serif", "font:16px serif", "font:21px sans-serif;letter-spacing:1px", "font:16px sans-serif;direction:rtl"];
+for (const [name, text] of Object.entries(samples)) {
+    test(() => {
+        for (const style of styles) {
+            const first = edges(text, style);
+            for (let index = 0; index < 3; ++index)
+                assert_equals(edges(text, style), first, style);
+            assert_equals(edges(`${text} ${text}`, style).split(",").length, (text.length * 2 + 1) * 2 + 1, style);
+            assert_equals(edges(text, style), first, `${style} after a longer line`);
+        }
+    }, name);
+}
+test(() => {
+    const before = Object.values(samples).map(text => edges(text, styles[0]));
+    const block = document.createElement("div");
+    document.body.append(block);
+    for (let round = 0; round < 12; ++round) {
+        block.textContent = Array.from({ length: 12000 }, (_, index) => `w${round}x${(index * 7919 + round).toString(36)}`).join(" ");
+        assert_greater_than(block.offsetHeight, 0);
+    }
+    block.remove();
+    assert_array_equals(Object.values(samples).map(text => edges(text, styles[0])), before);
+}, "After more words than are kept");
+</script>

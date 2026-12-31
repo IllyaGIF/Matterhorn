@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Object.assign into an empty object</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+const repeat = check => {
+    for (let round = 0; round < 50; ++round)
+        check(round);
+};
+const describe = object => Reflect.ownKeys(object).map(key => {
+    const { value, writable, enumerable, configurable } = Object.getOwnPropertyDescriptor(object, key);
+    return [key, value, writable, enumerable, configurable];
+});
+const expectedOf = source => Reflect.ownKeys(source)
+    .filter(key => Object.prototype.propertyIsEnumerable.call(source, key))
+    .map(key => [key, source[key], true, true, true]);
+const assert_copied = source => {
+    const copy = Object.assign({}, source), actual = describe(copy), expected = expectedOf(source);
+    assert_equals(actual.length, expected.length);
+    actual.forEach((entry, index) => assert_array_equals(entry, expected[index]));
+    assert_equals(Object.getPrototypeOf(copy), Object.prototype);
+    assert_true(Object.isExtensible(copy));
+    return copy;
+};
+
+const symbol = Symbol("symbol");
+const sources = {
+    "a literal": () => ({ a: 1, b: 2.5, c: "text", d: null, e: undefined, f: {} }),
+    "a frozen object": () => Object.freeze({ a: 1, b: 2.5, c: "text", d: -0, e: NaN }),
+    "a sealed object": () => Object.seal({ a: 1, b: 2 }),
+    "a class instance": () => new (class { x = 1.5; y = 2; get z() { return 3; } })(),
+    "an object without a prototype": () => Object.assign(Object.create(null), { a: 1, b: 2 }),
+    "symbols after strings": () => ({ a: 1, b: 2, [symbol]: 3 }),
+    "symbols before strings": () => ({ [symbol]: 3, a: 1, b: 2 }),
+    "indexes": () => ({ b: 1, 2: "two", a: 3, 1: "one" }),
+    "a getter": () => ({ a: 1, get b() { return this.a + 1; }, c: 3 }),
+    "a hidden property": () => Object.defineProperty({ a: 1, b: 2, c: 3 }, "b", { enumerable: false }),
+    "a deleted property": () => { const object = { a: 1, b: 2, c: 3 }; delete object.a; return object; },
+    "a hundred properties": () => Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`key${index}`, index / 2])),
+};
+for (const [name, create] of Object.entries(sources))
+    test(() => repeat(() => assert_copied(create())), `Copying ${name}`);
+
+test(() => {
+    repeat(round => {
+        const source = Object.freeze(Object.assign({}, { a: round + 0.5, b: 1, c: 2, d: 3, e: round + 0.25 }));
+        const copy = Object.assign({}, source);
+        copy.a += 1;
+        copy.e *= 2;
+        copy.f = "added";
+        assert_equals(source.a, round + 0.5);
+        assert_equals(source.e, round + 0.25);
+        assert_equals(copy.a, round + 1.5);
+        assert_equals(copy.e, 2 * round + 0.5);
+        assert_equals(copy.f, "added");
+    });
+}, "Copies do not share numbers with the source");
+
+test(() => {
+    const create = value => ({ first: value, second: 1.5, third: { inner: 1 }, fourth: 2, fifth: 3 });
+    repeat(round => assert_copied(create(round)));
+    const source = create(1);
+    source.first = { x: 1 };
+    source.second = "text";
+    source.third = 5;
+    source.fifth = null;
+    repeat(() => assert_copied(source));
+    repeat(round => assert_copied(create(round)));
+}, "Fields whose values change their type after the first copies");
+
+test(() => {
+    const source = { assignedFirst: 1, assignedSecond: 2 };
+    let calls = 0;
+    repeat(() => assert_copied(source));
+    Object.defineProperty(Object.prototype, "assignedFirst", { set() { ++calls; }, configurable: true });
+    try {
+        repeat(() => assert_array_equals(Object.keys(Object.assign({}, source)), ["assignedSecond"]));
+    } finally {
+        delete Object.prototype.assignedFirst;
+    }
+    assert_equals(calls, 50);
+    repeat(() => assert_copied(source));
+    Object.defineProperty(Object.prototype, "assignedSecond", { value: 1, writable: false, configurable: true });
+    try {
+        repeat(() => assert_throws_js(TypeError, () => Object.assign({}, source)));
+    } finally {
+        delete Object.prototype.assignedSecond;
+    }
+    repeat(() => assert_copied(source));
+}, "Setters and read-only properties of Object.prototype that appear later");
+
+test(() => {
+    const source = JSON.parse('{"__proto__": {"inherited": 1}, "own": 2}');
+    repeat(() => {
+        const copy = Object.assign({}, source);
+        assert_array_equals(Object.keys(copy), ["own"]);
+        assert_equals(copy.inherited, 1);
+    });
+}, "An own property named __proto__ sets the prototype");
+
+test(() => {
+    const source = { a: 1, b: 2, c: 3 };
+    repeat(() => {
+        const keyed = {}, map = new WeakMap([[keyed, "value"]]);
+        assert_equals(Object.assign(keyed, source).c, 3);
+        assert_equals(map.get(keyed), "value");
+        assert_equals(Object.assign({}, source, { b: 5, d: 6 }, null, "x").b, 5);
+        assert_array_equals(Object.keys(Object.assign({ c: 0 }, source)), ["c", "a", "b"]);
+        assert_throws_js(TypeError, () => Object.assign(Object.preventExtensions({}), source));
+    });
+}, "Targets that are not plain empty objects and several sources");
+
+test(() => {
+    const frame = document.createElement("iframe");
+    document.body ? document.body.append(frame) : document.documentElement.append(frame);
+    const other = frame.contentWindow, source = { a: 1, b: 2.5 };
+    repeat(() => {
+        assert_equals(Object.getPrototypeOf(other.Object.assign({}, source)), Object.prototype);
+        assert_equals(Object.getPrototypeOf(Object.assign(new other.Object(), source)), other.Object.prototype);
+    });
+    frame.remove();
+}, "Objects of another window keep their prototype");
+</script>

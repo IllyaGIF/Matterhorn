@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rules for the root of a scope</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@scope (.a) { :scope { color: rgb(1, 0, 0) } }
+@scope (.b) { :scope.x { color: rgb(1, 0, 0) } }
+@scope (.c) { :scope { --value: rgb(1, 0, 0) } i { color: var(--value) } }
+@scope (.d) { :where(:scope) { color: rgb(1, 0, 0) } }
+@scope (.e) { @media all { :scope { color: rgb(1, 0, 0) } } }
+@scope (.f) { .f { color: rgb(9, 9, 9) } }
+@scope { :scope { background-color: rgb(1, 0, 0) } }
+@scope (.g) { :scope > i { color: rgb(1, 0, 0) } }
+</style>
+<p class="a"></p><p class="b x"></p><p class="c"><i></i></p><p class="d"></p><p class="e"></p><p class="f"></p><p class="g"><i></i></p>
+<script>
+const color = selector => getComputedStyle(document.querySelector(selector)).color;
+for (const selector of [".a", ".b", ".c i", ".d", ".e", ".g i"])
+    test(() => assert_equals(color(selector), "rgb(1, 0, 0)"), selector);
+test(() => assert_equals(getComputedStyle(document.documentElement).backgroundColor, "rgba(0, 0, 0, 0)"), "A scope without a root leaves the document alone");
+test(() => assert_equals(color(".f"), "rgb(0, 0, 0)"), "Selectors without the root pseudo-class describe descendants");
+</script>

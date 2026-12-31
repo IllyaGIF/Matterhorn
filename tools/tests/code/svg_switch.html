@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The switch element and conditional attributes in SVG</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>svg { display: block; position: absolute; left: 0; top: 0 }</style>
+<body>
+<div id="place"></div>
+<script>
+const place = document.getElementById("place");
+const show = markup => {
+    place.innerHTML = `<svg width="100" height="100">${markup}</svg>`;
+    return name => place.querySelector(`#${name}`);
+};
+const box = name => `<rect id="${name}" width="60" height="60"/>`;
+const hit = () => document.elementFromPoint(30, 30).id;
+const width = element => element.getBoundingClientRect().width;
+test(() => {
+    const find = show(`<switch>${box("a")}${box("b")}</switch>`);
+    assert_equals(hit(), "a");
+    assert_equals(width(find("a")), 60);
+    assert_equals(width(find("b")), 0);
+}, "Only the first child is rendered");
+test(() => {
+    show(`<switch><g systemLanguage="de, fr">${box("a")}</g><g systemLanguage="fr, EN-us">${box("b")}</g>${box("c")}</switch>`);
+    assert_equals(hit(), "b");
+}, "The language selects a group");
+test(() => {
+    show(`<switch><foreignObject requiredExtensions="http://example.com/unknown" width="60" height="60"></foreignObject><g>${box("a")}</g></switch>`);
+    assert_equals(hit(), "a");
+}, "A child with an unknown extension is skipped");
+test(() => {
+    show(`<g systemLanguage="english">${box("a")}</g>`);
+    assert_not_equals(hit(), "a");
+}, "The conditions hold outside switch, and a language is compared by whole subtags");
+test(() => {
+    const find = show(`<switch id="s" transform="translate(20 10)">${box("a")}</switch>`);
+    const bounds = find("s").getBBox();
+    assert_equals(bounds.width, 60);
+    assert_equals(find("a").getBoundingClientRect().left, 20);
+}, "switch has the geometry of a group");
+test(() => {
+    show(`<switch fill="none" pointer-events="fill">${box("a")}</switch>`);
+    assert_equals(getComputedStyle(place.querySelector("#a")).fill, "none");
+    show(`<switch style="display: none">${box("a")}</switch>`);
+    assert_not_equals(hit(), "a");
+    show(`<switch><g style="display: none">${box("a")}</g>${box("b")}</switch>`);
+    assert_not_equals(hit(), "b");
+}, "Styles apply to switch, and a hidden child stays selected");
+test(() => {
+    show(`<defs><switch id="s"><g systemLanguage="x-none">${box("a")}</g>${box("b")}</switch></defs><use id="u" href="#s"/>`);
+    assert_equals(hit(), "u");
+    show(`<defs><switch>${box("a")}${box("b")}</switch></defs><use id="u" href="#b"/>`);
+    assert_equals(hit(), "u");
+}, "use refers to switch and to any of its children");
+test(() => {
+    const find = show(`<switch>${box("a")}${box("b")}</switch>`);
+    assert_equals(hit(), "a");
+    find("a").setAttribute("systemLanguage", "de");
+    assert_equals(hit(), "b");
+    find("a").removeAttribute("systemLanguage");
+    assert_equals(hit(), "a");
+    find("a").remove();
+    assert_equals(hit(), "b");
+}, "The choice follows changes of the document");
+</script>

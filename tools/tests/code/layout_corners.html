@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; font: 10px/18px monospace; }
+#page { position: relative; display: flow-root; width: 300px; height: 200px; overflow: hidden; }
+i { display: inline-block; width: 10px; height: 10px; vertical-align: top; }
+b { display: block; width: 10px; height: 10px; }
+</style>
+</head>
+<body>
+<div id="page"></div>
+<script>
+const page = document.getElementById("page");
+
+function check(name, markup, expected) {
+    test(() => {
+        page.innerHTML = markup;
+        const origin = page.getBoundingClientRect();
+        const rects = [...page.querySelectorAll("[x]")].map(element => {
+            const rect = element.getBoundingClientRect();
+            return [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height].map(value => Math.round(value)).join(" ");
+        });
+        assert_array_equals(rects, expected);
+    }, name);
+}
+
+check("A positioned block after text starts below the line", '<i></i><div x style="position: absolute"><b></b></div>', ["0 18 10 10"]);
+check("A positioned inline after text stays on the line", '<i></i><span x style="position: absolute"><b></b></span>', ["10 0 10 10"]);
+check("A positioned block after a margin inside an inline", '<span><div style="height: 10px; margin-bottom: 7px"></div><div x style="position: absolute"><b></b></div><div style="height: 10px"></div></span>', ["0 17 10 10"]);
+check("A positioned block in a list item without content before it", '<li><div x style="position: absolute"><b></b></div><i></i></li>', ["0 0 10 10"]);
+check("Clearing inside an inline", '<span><div style="float: left; width: 10px; height: 30px"></div><div x style="clear: both"><b></b></div></span>', ["0 30 300 10"]);
+check("A formatting root inside an inline beside a float", '<span><div style="float: left; width: 10px; height: 30px"></div><div x style="overflow: hidden"><b></b></div></span>', ["10 0 290 10"]);
+check("An inline that holds a block has its rectangle", '<span x><div style="height: 10px"></div></span>', ["0 0 300 10"]);
+test(() => {
+    page.innerHTML = '<span><div style="height: 10px"></div></span>';
+    const { x, y } = page.getBoundingClientRect();
+    const rects = [...page.firstChild.getClientRects()].map(rect => [rect.x - x, rect.y - y, rect.width, rect.height].join(" "));
+    assert_array_equals(rects, ["0 0 0 0", "0 0 300 10", "0 10 0 0"]);
+}, "The rectangles of an inline follow the document order");
+check("A parent takes the smallest width its child asks for", '<div x style="float: left"><div style="width: min-content"><i></i> <i></i> <i></i></div></div>', ["0 0 10 54"]);
+check("A float and a block share the width of a shrunken parent", '<div x style="float: left"><div style="float: left"><b></b></div><div style="overflow: visible"><i></i></div></div>', ["0 0 10 28"]);
+check("A line break is a flex item", '<div x style="display: flex"><br></div>', ["0 0 300 18"]);
+check("A line break is a grid item", '<div x style="display: grid"><br></div>', ["0 0 300 18"]);
+check("An empty list item is as tall as its marker", '<li x></li>', ["0 0 300 18"]);
+check("An empty list item without a marker", '<li x style="list-style: none"></li>', ["0 0 300 0"]);
+check("A minimum height lets the margin of the last child out", '<div x style="min-height: 5px"><b style="margin-bottom: 7px"></b></div><div x><b></b></div>', ["0 0 300 10", "0 17 300 10"]);
+check("Automatic margins center a tall positioned box", '<div style="position: relative; height: 10px"><div x style="position: absolute; inset: 5px; height: 40px; width: 10px; margin: auto"></div></div>', ["145 -15 10 40"]);
+check("Insets larger than the container leave a positioned box at the start", '<div style="position: relative; height: 0"><div x style="position: absolute; inset: 5px; height: 0; width: 10px; margin: auto"></div></div>', ["145 5 10 0"]);
+check("The right inset wins in right-to-left containers", '<div style="position: relative; height: 40px; direction: rtl"><div x style="position: absolute; inset: 5px; width: 50%"></div></div>', ["145 5 150 30"]);
+check("A percentage height gives the width through the ratio", '<div style="height: 100px"><div x style="height: 50%; aspect-ratio: 2"></div></div>', ["0 0 100 50"]);
+check("A relative offset does not move the line of its container", '<div x><span style="display: inline-block"><div style="position: relative; top: 4px"><i></i></div></span></div>', ["0 0 300 18"]);
+check("A positioned box directly inside a table", '<div style="display: table"><div x style="position: absolute"><b></b></div></div>', ["0 0 10 10"]);
+check("A minimum height of a table", '<div x style="display: table; min-height: 25px"></div>', ["0 0 0 25"]);
+check("A minimum height of a table does not join its share of a flexible column", '<div style="display: flex; flex-direction: column; height: 200px"><div x style="display: table; min-height: 80px; flex: 1 0 auto; width: 100px"><div style="display: table-cell"><div style="height: 1px"></div></div></div><div style="flex: 1 0 1px"></div></div>', ["0 0 100 100"]);
+check("An indent moves the first line from the right once", '<div style="direction: rtl; text-indent: 15px"><i x></i></div>', ["275 0 10 10"]);
+check("An indent belongs to the first line of the container", '<div style="text-indent: 15px"><div></div><i x></i></div>', ["0 0 10 10"]);
+check("A block between the edges of an inline", '<div x><span style="border: 2px solid"><div></div></span></div>', ["0 0 300 36"]);
+</script>
+</body>
+</html>

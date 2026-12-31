@@ -1,0 +1,39 @@
+<!doctype html>
+<script>
+const leaked = [];
+for (const name of ["push", "shift", "includes", "map", "forEach"]) {
+    const original = Array.prototype[name];
+    Array.prototype[name] = function (...values) {
+        for (const value of [this, ...values]) {
+            try {
+                if (value && typeof value === "object" && !(value instanceof Object) && Object.getPrototypeOf(value) !== null)
+                    leaked[leaked.length] = name;
+            } catch {
+                leaked[leaked.length] = name;
+            }
+        }
+        return Reflect.apply(original, this, values);
+    };
+}
+let kept;
+onmessage = event => {
+    const [port] = event.ports;
+    kept = port;
+    port.onmessage = ({ data, ports }) => {
+        if (data === "leaks")
+            port.postMessage(leaked.length);
+        else if (ports.length)
+            ports[0].postMessage("through");
+        else
+            port.postMessage(data);
+    };
+    if (event.data === "channel") {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => port1.postMessage(data + 1);
+        port.postMessage("own", [port2]);
+    } else {
+        port.postMessage([event.data, event.origin, event.source === parent]);
+    }
+};
+parent.postMessage("ready", "*");
+</script>

@@ -1,0 +1,108 @@
+#import "MHBrowserController.h"
+
+#import "MHDialogView.h"
+#import "MHDownloads.h"
+#import "MHEdgeSwipeRecognizer.h"
+#import "MHEntryListView.h"
+#import "MHFindBar.h"
+#import "MHReaderBar.h"
+#import "MHStartView.h"
+#import "MHTabSession.h"
+#import "MHTabStripView.h"
+#import "MHTabsPanel.h"
+
+@class MHContentBlocker;
+@class MHDesktopSites;
+@class MHEdgeArrowView;
+@class MHErrorView;
+@class MHLoadingLine;
+@class MHMenuView;
+@class MHSettingsView;
+@class MHSnapshotStore;
+@class MHSnapshotView;
+@class MHVisitStore;
+@class MHUpdater;
+@class MHWelcomeView;
+
+@interface MHMinimalBrowserController : MHBrowserController <MHTabSessionDelegate, MHTabStripViewDelegate, MHTabsPanelDelegate, MHStartViewDelegate, MHEntryListViewDelegate, MHDownloadsDelegate, MHFindBarDelegate, MHReaderBarDelegate, MHDialogViewDelegate, MHEdgeSwipeRecognizerDelegate, UIDocumentInteractionControllerDelegate> {
+    MHTabSession* _session;
+    MHContentBlocker* _contentBlocker;
+    MHDesktopSites* _desktopSites;
+    MHDownloads* _downloads;
+    UIDocumentInteractionController* _fileViewer;
+    MHVisitStore* _visitStore;
+    MHSnapshotStore* _snapshotStore;
+    MHTabStripView* _tabStrip;
+    MHTabsPanel* _tabsPanel;
+    UIView* _panel;
+    MHEntryListView* _panelList;
+    MHSettingsView* _settingsView;
+    MHEntryListView* _suggestionList;
+    MHErrorView* _errorView;
+    MHSnapshotView* _coverView;
+    UIView* _addressPill;
+    UIView* _barSeparator;
+    UIView* _statusCover;
+    CADisplayLink* _barLink;
+    CFTimeInterval _barStartTime;
+    CGFloat _barStart;
+    CGFloat _barTarget;
+    CGFloat _hiddenBar;
+    BOOL _barsSettled;
+    BOOL _fixedBars;
+    mh::page::Screen _sentScreen;
+    UIImageView* _lockView;
+    UIButton* _cancelButton;
+    UIButton* _newTabButton;
+    UIButton* _tabsButton;
+    UIButton* _menuButton;
+    UIButton* _bookmarkButton;
+    UIControl* _editingShade;
+    MHLoadingLine* _loadingLine;
+    MHStartView* _startView;
+    UIPopoverController* _sharePopover;
+    MHDialogView* _confirmation;
+    MHDownload* _removedDownload;
+    MHDialogView* _pageDialog;
+    MHDialogView* _updateDialog;
+    MHUpdater* _updater;
+    BOOL _updateShowsProgress;
+    BOOL _updateRequested;
+    UIImageView* _maskView;
+    UILabel* _privateLabel;
+    MHDownload* _offeredDownload;
+    MHFindBar* _findBar;
+    MHReaderBar* _readerBar;
+    MHMenuView* _menuView;
+    uint32_t _articleRequest;
+    BOOL _menuWaits;
+    BOOL _readerOffered;
+    NSString* _pressedText;
+    UIView* _privacyCover;
+    SEL _confirmedAction;
+    NSString* _bookmarkAddress;
+    NSString* _pressedLink;
+    NSString* _pressedImage;
+    MHPageTouch _pressedTouch;
+    uint32_t _targetRequest;
+    uint32_t _findRequest;
+    uint32_t _findDocument;
+    NSUInteger _shownTabCount;
+    CGFloat _keyboardTop;
+    UIBackgroundTaskIdentifier _savingTask;
+    BOOL _addressEditing;
+    BOOL _pressing;
+    BOOL _pressTaken;
+    UIButton* _fullscreenExit;
+    UIPinchGestureRecognizer* _fullscreenPinch;
+    MHEdgeSwipeRecognizer* _edgeSwipe;
+    MHEdgeArrowView* _edgeArrow;
+    MHWelcomeView* _welcomeView;
+    BOOL _welcomeNeeded;
+    BOOL _interrupted;
+}
+
+- (void)openAddressInNewTab:(NSString*)address;
+- (void)skipWelcome;
+
+@end

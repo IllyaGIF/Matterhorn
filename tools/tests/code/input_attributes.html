@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Attributes of input elements</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const types = ["text", "checkbox", "radio", "file", "range", "color", "number", "email", "hidden", "submit", "CHECKBOX", "unknown", ""];
+const writers = {
+    "the property": (input, type) => { input.type = type; },
+    "setAttribute": (input, type) => { input.setAttribute("type", type); },
+    "an upper case name": (input, type) => { input.setAttribute("TYPE", type); },
+    "toggled markup": (input, type) => { input.toggleAttribute("type", true); input.setAttribute("type", type); },
+};
+const describe = input => [input.type, input.value, input.checked, input.getAttribute("type"), input.getAttribute("value"), input.files === null,
+    (() => { try { return input.selectionStart; } catch (error) { return error.name; } })()].map(String).join("|");
+const written = (attributes, type) => {
+    const host = document.createElement("div");
+    host.innerHTML = `<input type="${type}" ${attributes}>`;
+    return host.firstChild;
+};
+
+for (const [name, write] of Object.entries(writers)) {
+    test(() => {
+        for (const type of types) {
+            const input = document.createElement("input");
+            write(input, type);
+            assert_equals(describe(input), describe(written("", type)), type);
+            const marked = document.createElement("input");
+            marked.setAttribute("value", " 7\n");
+            write(marked, type);
+            assert_equals(marked.type, input.type, type);
+            assert_equals(marked.value, written('value=" 7&#10;"', type).value, type);
+        }
+    }, `The first type of a new input set with ${name}`);
+}
+
+test(() => {
+    for (const place of [node => node, node => document.body.appendChild(node)]) {
+        const input = place(document.createElement("input"));
+        input.value = "typed";
+        input.type = "checkbox";
+        assert_equals(input.getAttribute("value"), "typed");
+        assert_equals(input.value, "typed");
+        input.type = "text";
+        assert_equals(input.value, "typed");
+        input.value = "a\nb";
+        input.type = "color";
+        assert_equals(input.value, "#000000");
+        input.type = "range";
+        assert_equals(input.value, "50");
+        input.max = "20";
+        assert_equals(input.value, "20");
+        input.remove();
+    }
+}, "Later types keep and clean the value");
+
+test(() => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = "typed";
+    input.setSelectionRange(1, 2);
+    input.type = "checkbox";
+    input.type = "text";
+    assert_equals(input.selectionStart, 0);
+    const checked = document.createElement("input");
+    checked.checked = true;
+    checked.type = "checkbox";
+    assert_true(checked.checked);
+}, "A type change resets the selection and keeps the checkedness");
+
+test(() => {
+    const names = ["value", "min", "max", "step", "defaultValue"];
+    const values = ["", "7", "70", "abc", " 7 ", "2020-01-02", "#ABCDEF", "a\nb"];
+    for (const type of types) {
+        for (const typed of [null, "42"]) {
+            if (typed && type === "file")
+                continue;
+            for (const name of names) {
+                for (const value of values) {
+                    const plain = document.body.appendChild(document.createElement("input"));
+                    plain.type = type;
+                    plain.max = "60";
+                    if (typed)
+                        plain.value = typed;
+                    const watched = plain.cloneNode();
+                    const observer = new MutationObserver(() => {});
+                    observer.observe(watched, { attributes: true });
+                    if (typed && plain.type !== "range")
+                        watched.value = typed;
+                    for (const input of [watched, plain])
+                        name === "defaultValue" ? input.defaultValue = value : input.setAttribute(name, value);
+                    observer.disconnect();
+                    assert_equals(describe(plain), describe(watched), `${type} ${typed} ${name} ${value}`);
+                    assert_equals(plain.defaultValue, watched.defaultValue);
+                    assert_equals(plain.validity.valid, watched.validity.valid, `${type} ${typed} ${name} ${value}`);
+                    plain.remove();
+                }
+            }
+        }
+    }
+}, "Values and limits written directly act like observed writes");
+
+test(() => {
+    const selectable = ["text", "search", "tel", "url", "password", "unknown", ""];
+    const controls = [...types, "search", "tel", "url", "password", "number", "date"].map(type => [selectable.includes(type), () => written("", type)]);
+    controls.push([true, () => document.createElement("textarea")]);
+    for (const [supported, create] of controls) {
+        const control = create();
+        assert_equals(control.selectionStart, supported ? 0 : null, control.type);
+        assert_equals(control.selectionEnd, supported ? 0 : null, control.type);
+        assert_equals(control.selectionDirection, supported ? "none" : null, control.type);
+        if (!supported) {
+            assert_throws_dom("InvalidStateError", () => control.setSelectionRange(0, 1));
+            continue;
+        }
+        control.value = "some text";
+        for (const [start, end, direction, wanted] of [[1, 3, "forward", "1,3,forward"], [2, 5, "backward", "2,5,backward"], [4, 99, undefined, "4,9,none"], [7, 2, "forward", "2,2,forward"]]) {
+            control.setSelectionRange(start, end, direction);
+            assert_equals([control.selectionStart, control.selectionEnd, control.selectionDirection].join(), wanted, control.type);
+        }
+        control.selectionStart = 5;
+        control.selectionEnd = 6;
+        assert_equals(control.selectionStart + control.selectionEnd, 11);
+        control.select();
+        assert_equals(control.selectionEnd - control.selectionStart, 9);
+    }
+    const getter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "selectionStart").get;
+    const replaced = written("", "text");
+    Object.defineProperty(replaced, "type", { value: "checkbox" });
+    assert_equals(getter.call(replaced), 0);
+}, "Selection points exist only in text controls");
+
+promise_test(async () => {
+    const input = document.createElement("input");
+    const observer = new MutationObserver(() => {});
+    observer.observe(input, { attributes: true, attributeOldValue: true });
+    input.type = "checkbox";
+    input.name = "first";
+    input.type = "radio";
+    assert_equals(observer.takeRecords().map(({ attributeName, oldValue }) => attributeName + oldValue).join(), "typenull,namenull,typecheckbox");
+    observer.disconnect();
+}, "Observers see every write");
+
+test(() => {
+    const form = document.body.appendChild(document.createElement("form"));
+    const radios = [0, 1].map(() => {
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "group";
+        form.append(radio);
+        return radio;
+    });
+    radios[0].checked = true;
+    radios[1].checked = true;
+    assert_false(radios[0].checked);
+    assert_equals(form.elements.group.length, 2);
+    assert_equals(document.querySelectorAll("form > input[type=radio]").length, 2);
+    assert_equals(getComputedStyle(radios[0]).width, getComputedStyle(form.appendChild(written("", "radio"))).width);
+    radios[0].disabled = true;
+    assert_true(radios[0].matches(":disabled"));
+    radios[0].required = true;
+    assert_true(radios[0].matches(":required"));
+    form.remove();
+}, "New radio buttons join their group and match selectors");
+</script>

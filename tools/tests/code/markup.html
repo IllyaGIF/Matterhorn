@@ -1,0 +1,206 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Written markup, inline handlers and focus</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>setup({ allow_uncaught_exception: true });</script>
+<form id="form" title="form title"><input id="field" name="field" value="text"><button type="button" id="button" value="pressed"></button></form>
+<p id="plain" title="plain title">plain</p>
+<label id="label">label <input id="labeled"></label>
+<svg><a id="link" href="#x"><text>x</text></a><g id="group" tabindex="0"></g></svg>
+<script>
+const inFrame = action => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try { return action(frame.contentDocument, frame); } finally { frame.remove(); }
+};
+test(() => inFrame(target => {
+    target.open();
+    target.write("a");
+    assert_equals(target.body.innerHTML, "a");
+    target.write("b<p class=x>c");
+    assert_equals(target.body.innerHTML, "ab<p class=\"x\">c</p>");
+    assert_not_equals(target.querySelector("p.x"), null);
+    target.write("d</p>");
+    assert_equals(target.querySelector("p").firstChild.data, "cd");
+    target.close();
+}), "Written text and elements are visible at once");
+const run = (element, code) => {
+    element.setAttribute("onclick", code);
+    return element.onclick(new Event("click"));
+};
+test(() => {
+    assert_equals(run(button, "return value"), "pressed");
+    assert_equals(run(button, "return field.value"), "text");
+    assert_equals(run(button, "return typeof getElementById"), "function");
+    assert_equals(run(plain, "return title"), "plain title");
+    assert_equals(run(plain, "return typeof remove"), "undefined");
+    assert_equals(run(plain, "return this.id"), "plain");
+    plain.setAttribute("onclick", "}, function(){");
+    assert_equals(plain.onclick, null);
+    plain.removeAttribute("onclick");
+}, "Inline handlers see the element, its form and the document");
+test(() => {
+    window.seen = null;
+    document.body.setAttribute("onerror", "seen = [event, source, lineno, colno, error]; return true");
+    window.onerror("message", "place", 1, 2, 3);
+    assert_array_equals(seen, ["message", "place", 1, 2, 3]);
+    window.onerror = null;
+}, "The error handler of the body takes five arguments");
+test(() => {
+    let event = new Event("beforeunload", { cancelable: true });
+    window.onbeforeunload = () => false;
+    window.dispatchEvent(event);
+    assert_false(event.defaultPrevented);
+    window.onbeforeunload = null;
+}, "The beforeunload handler does not cancel ordinary events");
+test(() => {
+    plain.focus();
+    assert_equals(document.activeElement, document.body);
+    button.focus();
+    assert_equals(document.activeElement, button);
+    plain.focus();
+    assert_equals(document.activeElement, button);
+    label.focus();
+    assert_equals(document.activeElement, labeled);
+    plain.tabIndex = -1;
+    plain.focus();
+    assert_equals(document.activeElement, plain);
+    plain.blur();
+    button.style.display = "none";
+    button.focus();
+    assert_equals(document.activeElement, document.body);
+    button.style.display = "";
+    link.focus();
+    assert_equals(document.activeElement, link);
+    link.blur();
+    assert_equals(document.activeElement, document.body);
+}, "Only focusable elements take the focus");
+test(() => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open", delegatesFocus: true });
+    root.innerHTML = "<p></p><input><button autofocus></button>";
+    document.body.append(host);
+    host.focus();
+    assert_equals(document.activeElement, host);
+    assert_equals(root.activeElement, root.querySelector("button"));
+    root.activeElement.blur();
+    host.remove();
+}, "A shadow host delegates the focus");
+test(() => {
+    const box = document.createElement("div");
+    box.style.cssText = "width: 10px; height: 10px; opacity: 0";
+    document.body.append(box);
+    assert_true(box.checkVisibility());
+    assert_false(box.checkVisibility({ checkOpacity: true }));
+    box.style.visibility = "hidden";
+    assert_true(box.checkVisibility());
+    assert_false(box.checkVisibility({ checkVisibilityCSS: true }));
+    box.style.display = "none";
+    assert_false(box.checkVisibility());
+    box.remove();
+}, "checkVisibility follows the styles");
+async_test(test => {
+    const frame = document.createElement("iframe");
+    let count = 0;
+    frame.addEventListener("load", () => {
+        ++count;
+        const target = frame.contentDocument;
+        target.open();
+        target.write("x");
+        target.close();
+    });
+    document.body.append(frame);
+    assert_equals(count, 1);
+    test.step_timeout(() => {
+        assert_equals(count, 1);
+        frame.remove();
+        test.done();
+    }, 100);
+}, "A blank frame loads at once and only once");
+const parsed = async markup => {
+    const frame = document.createElement("iframe");
+    const loaded = new Promise(resolve => { frame.onload = resolve; });
+    frame.srcdoc = markup;
+    document.body.append(frame);
+    await loaded;
+    return frame;
+};
+promise_test(async () => {
+    const frame = await parsed(`<!doctype html><div id="other"></div><script>
+class Moved extends HTMLDivElement { constructor() { super(); other.append(this); } }
+customElements.define("moved-box", Moved, { extends: "div" });
+<\/script><section><div is="moved-box">text</div><i></i></section>`);
+    const target = frame.contentDocument;
+    assert_equals(target.getElementById("other").childNodes.length, 0);
+    assert_equals(target.querySelector("section").innerHTML, '<div is="moved-box">text</div><i></i>');
+    frame.remove();
+}, "An element inserted by its own constructor is moved to its place in the markup");
+promise_test(async () => {
+    const frame = await parsed(`<!doctype html><script>
+class Bold extends HTMLElement {
+    static get observedAttributes() { return ["x"]; }
+    attributeChangedCallback() {
+        const marker = document.getElementById("marker");
+        if (marker && !window.moved) { window.moved = true; marker.append(this); }
+    }
+}
+customElements.define("moved-bold", Bold, { extends: "b" });
+<\/script><b is="moved-bold" x="1"><p id="marker"></b>`);
+    for (const element of frame.contentDocument.querySelectorAll("*")) {
+        let depth = 0;
+        for (let node = element; node; node = node.parentNode)
+            assert_less_than(++depth, 100);
+    }
+    frame.remove();
+}, "Misnested markup moved by a reaction stays a tree");
+promise_test(async () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const target = frame.contentDocument;
+    target.documentElement.remove();
+    assert_equals(target.documentElement, null);
+    assert_equals(target.elementFromPoint(1, 1), null);
+    const root = target.createElement("html");
+    root.innerHTML = "<body><div id=box style='height: 50px'></div>";
+    target.append(root);
+    assert_equals(target.documentElement, root);
+    assert_equals(target.elementFromPoint(20, 20), target.getElementById("box"));
+    root.style.pointerEvents = "none";
+    assert_equals(target.elementFromPoint(20, 20), root);
+    frame.remove();
+}, "The root element can be replaced and hit testing falls back to it");
+test(() => {
+    const owners = (node) => [node, ...node.childNodes].flatMap((each) => each === node ? [node.ownerDocument] : owners(each));
+    const only = (node, owner) => assert_true(owners(node).every((each) => each === owner));
+    const parsed = new DOMParser().parseFromString("<p title=t>one<b>two</b></p>", "text/html");
+    const item = parsed.body.firstChild;
+    only(item, parsed);
+    assert_equals(item.getAttributeNode("title").ownerDocument, parsed);
+    document.body.append(item);
+    only(item, document);
+    assert_equals(item.getAttributeNode("title").ownerDocument, document);
+    const host = document.createElement("div");
+    host.innerHTML = "<ul><li class=x>text</li></ul>";
+    only(host, document);
+    parsed.body.innerHTML = "<i>in<u>side</u></i>";
+    only(parsed.body, parsed);
+    parsed.body.append(item, host);
+    only(parsed.body, parsed);
+    item.remove();
+    only(item, parsed);
+    host.innerHTML = "<em>new</em>";
+    only(host, parsed);
+    document.adoptNode(host);
+    only(host, document);
+    host.innerHTML = "<em>newer</em>";
+    only(host, document);
+    const template = document.createElement("template");
+    template.innerHTML = "<s>x</s>";
+    only(template.content, template.content.ownerDocument);
+    document.body.append(template.content.firstChild);
+    only(document.body.lastChild, document);
+    document.body.lastChild.remove();
+}, "Nodes report the document they were moved to or parsed for");
+</script>

@@ -1,0 +1,13 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /System/Library/Frameworks/CoreMedia.framework/CoreMedia
+current-version: 1
+compatibility-version: 1
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    symbols:         [ _CMFormatDescriptionGetExtension, _CMTimeGetSeconds, _CMTimeMakeWithSeconds, _CMTimeSubtract,
+                       _kCMTimeInvalid, _kCMTimeZero ]
+...

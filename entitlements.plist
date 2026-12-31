@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>dynamic-codesigning</key>
+	<true/>
+	<key>application-identifier</key>
+	<string>org.matterhorn.matterhorn</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>org.matterhorn.matterhorn</string>
+	</array>
+	<key>com.apple.private.mobileinstall.allowedSPI</key>
+	<array>
+		<string>Install</string>
+		<string>InstallForLaunchServices</string>
+	</array>
+	<key>com.apple.security.exception.mach-lookup.global-name</key>
+	<array>
+		<string>com.apple.mobile.installd</string>
+		<string>com.apple.lsd.installation</string>
+		<string>com.apple.lsd.modifydb</string>
+		<string>com.apple.lsd.open</string>
+	</array>
+	<key>com.apple.springboard.launchapplications</key>
+	<true/>
+</dict>
+</plist>

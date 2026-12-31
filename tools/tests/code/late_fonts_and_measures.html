@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fonts added by a script after loading, fonts without names, performance.measure arguments</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@font-face { font-family: late; src: url(/css/css-font-loading/resources/variabletest_matching.ttf); }
+#sample { font: 40px late; }
+</style>
+<body>
+<div id="sample">Matterhorn</div>
+<script>
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const becomes = async (face, status) => {
+    for (let attempt = 0; attempt < 100 && face.status !== status; ++attempt)
+        await pause(20);
+    return face.status;
+};
+promise_test(async () => {
+    await new Promise(resolve => addEventListener("load", resolve));
+    await document.fonts.ready;
+    await pause(200);
+    const used = new FontFace("late", "url(/css/css-font-loading/resources/variabletest_matching.ttf?used)");
+    const unused = new FontFace("late", "url(/css/css-font-loading/resources/variabletest_matching.ttf?unused)", { unicodeRange: "U+4E00-4E10" });
+    document.fonts.add(unused);
+    document.fonts.add(used);
+    assert_equals(await becomes(used, "loaded"), "loaded");
+    assert_equals(unused.status, "unloaded");
+    unused.unicodeRange = "U+0-FFFF";
+    document.fonts.delete(used);
+    assert_equals(await becomes(unused, "loaded"), "loaded");
+}, "A font added to a family that is already in use is loaded");
+promise_test(async () => {
+    const buffer = await (await fetch("/css/css-font-loading/resources/variabletest_matching.ttf")).arrayBuffer();
+    const view = new DataView(buffer);
+    for (let index = 0; index < view.getUint16(4); ++index) {
+        const record = 12 + index * 16;
+        if (view.getUint32(record) === 0x6e616d65)
+            view.setUint16(view.getUint32(record + 8) + 2, 0);
+    }
+    const face = new FontFace("nameless", buffer);
+    await face.load();
+    assert_equals(face.status, "loaded");
+}, "A web font without a family name inside is accepted");
+test(() => {
+    performance.mark("point", { startTime: 5 });
+    performance.mark("null", { startTime: 7 });
+    assert_equals(performance.measure("a", {}, "point").duration, 5);
+    assert_equals(performance.measure("a", null, "point").startTime, 0);
+    assert_equals(performance.measure("a", undefined, "point").duration, 5);
+    assert_equals(performance.measure("a", "null").startTime, 7);
+    assert_equals(performance.measure("a", { start: "point", duration: 3 }).duration, 3);
+    assert_equals(performance.measure("a", { end: "null", duration: 3 }).startTime, 4);
+    for (const options of [{ detail: 1 }, { duration: 1 }, { start: 1, end: 2, duration: 1 }])
+        assert_throws_js(TypeError, () => performance.measure("a", options));
+    assert_throws_js(TypeError, () => performance.measure("a", { start: 1 }, "point"));
+    assert_throws_dom("SyntaxError", () => performance.measure("a", "absent"));
+}, "performance.measure accepts empty options");
+</script>

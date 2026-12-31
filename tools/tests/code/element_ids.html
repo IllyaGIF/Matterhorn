@@ -1,0 +1,118 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Looking for elements by id while the document changes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="stage"></div>
+<script>
+const ids = ["a", "b", "c", "d", "\u0436", "x y"];
+const firstWithId = (root, id) => {
+    for (const child of root.children) {
+        const found = child.getAttribute("id") === id ? child : firstWithId(child, id);
+        if (found)
+            return found;
+    }
+    return null;
+};
+
+test(() => {
+    const stage = document.getElementById("stage"), removed = [];
+    let seed = 1;
+    const random = limit => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
+    const randomId = () => ids[random(ids.length)];
+    const pick = () => {
+        const all = stage.querySelectorAll("*");
+        return all.length ? all[random(all.length)] : stage;
+    };
+    const change = operation => () => {
+        const element = pick();
+        if (element !== stage)
+            operation(element);
+    };
+    const changes = [
+        () => {
+            const element = document.createElement("p");
+            if (random(2))
+                element.id = randomId();
+            pick().append(element);
+        },
+        change(element => {
+            element.remove();
+            removed.push(element);
+        }),
+        () => {
+            if (removed.length)
+                stage.prepend(removed.pop());
+        },
+        () => {
+            const fragment = document.createDocumentFragment();
+            fragment.append(document.createElement("s"));
+            fragment.firstChild.append(document.createElement("em"));
+            fragment.firstChild.firstChild.id = randomId();
+            stage.insertBefore(fragment, stage.firstChild);
+        },
+        () => {
+            if (stage.querySelectorAll("*").length > 60)
+                stage.textContent = "";
+        },
+        change(element => { element.id = randomId(); }),
+        change(element => element.removeAttribute("id")),
+        change(element => element.toggleAttribute("id")),
+        change(element => element.setAttribute("title", "a")),
+        change(element => element.setAttributeNS("urn:x", "q:id", "a")),
+        change(element => { element.textContent = "text"; }),
+        change(element => { element.innerHTML = `<i id=${ids[random(4)]}></i><b><u id=${ids[random(4)]}></u></b>`; }),
+        change(element => element.replaceWith(element.cloneNode(true))),
+        change(element => stage.append(element)),
+        change(element => {
+            const attribute = element.getAttributeNode("id");
+            if (attribute)
+                attribute.value = randomId();
+        }),
+        change(element => {
+            const attribute = document.createAttribute("id");
+            attribute.value = randomId();
+            element.setAttributeNode(attribute);
+        }),
+        change(element => {
+            if (element.localName === "p" && !element.shadowRoot)
+                element.attachShadow({ mode: "open" }).innerHTML = "<b id=a></b>";
+        }),
+    ];
+    for (let step = 0; step < 4000; ++step) {
+        changes[random(changes.length)]();
+        const id = randomId(), expected = firstWithId(document, id);
+        if (document.getElementById(id) !== expected || document.querySelector(`#${CSS.escape(id)}`) !== expected)
+            assert_unreached(`step ${step}, id ${id}`);
+    }
+    stage.remove();
+}, "The first element in tree order is found after every change");
+
+test(t => {
+    const other = document.implementation.createHTMLDocument("");
+    other.body.innerHTML = "<p id=a>1</p>";
+    const element = other.getElementById("a");
+    assert_equals(element.textContent, "1");
+    assert_equals(document.getElementById("a"), null);
+    element.remove();
+    assert_equals(other.getElementById("a"), null);
+    document.body.append(element);
+    t.add_cleanup(() => element.remove());
+    assert_equals(document.getElementById("a"), element);
+    assert_equals(other.getElementById("a"), null);
+}, "Every document finds its own elements");
+
+test(t => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    t.add_cleanup(() => host.remove());
+    host.attachShadow({ mode: "open" }).innerHTML = "<b id=inner></b>";
+    const root = host.shadowRoot, element = root.firstChild;
+    assert_equals(document.getElementById("inner"), null);
+    assert_equals(root.getElementById("inner"), element);
+    host.append(element);
+    assert_equals(document.getElementById("inner"), element);
+    assert_equals(root.getElementById("inner"), null);
+}, "Shadow trees are separate");
+</script>

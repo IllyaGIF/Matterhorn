@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Data attributes as properties</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+test(() => {
+    const element = document.createElement("p"), data = element.dataset;
+    for (const [property, attribute] of [["x", "data-x"], ["fooBar", "data-foo-bar"], ["X", "data--x"], ["a-B", "data-a--b"], ["-", "data--"], ["", "data-"], ["1a", "data-1a"], ["\u0436", "data-\u0436"]]) {
+        for (const value of ["1", "2"]) {
+            data[property] = value;
+            assert_equals(element.getAttribute(attribute), value, property);
+            assert_equals(data[property], value, property);
+            assert_true(property in data);
+        }
+        delete data[property];
+        assert_false(element.hasAttribute(attribute));
+        assert_equals(data[property], undefined);
+    }
+}, "Names of properties and attributes");
+
+test(() => {
+    const element = document.createElement("p");
+    for (let time = 0; time < 2; ++time) {
+        assert_equals(element.dataset["a-b"], undefined);
+        assert_throws_dom("SyntaxError", () => { element.dataset["a-b"] = "1"; });
+    }
+    element.setAttribute("data-a-b", "2");
+    assert_equals(element.dataset["a-b"], undefined);
+    assert_equals(element.dataset.aB, "2");
+}, "Names that no attribute can have");
+
+test(() => {
+    const element = document.createElement("p");
+    for (let index = 0; index < 1200; ++index)
+        element.dataset[`key${index}`] = index;
+    assert_equals(Object.keys(element.dataset).length, 1200);
+    assert_equals(element.dataset.key0 + element.dataset.key600 + element.dataset.key1199, "06001199");
+}, "Many names");
+</script>

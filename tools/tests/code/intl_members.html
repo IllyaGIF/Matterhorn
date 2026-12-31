@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Members of the Intl constructors</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const formatters = ["Locale", "PluralRules", "NumberFormat", "DateTimeFormat", "RelativeTimeFormat", "ListFormat", "DisplayNames"];
+const standard = new Set(["length", "name", "prototype", "supportedLocalesOf", "arguments", "caller"]);
+for (const name of formatters) {
+    test(() => {
+        const foreign = Reflect.ownKeys(Intl[name]).filter(key => !standard.has(key));
+        assert_array_equals(foreign.map(String), []);
+        assert_equals(Intl[name].__addLocaleData, undefined);
+        assert_equals(Intl[name].polyfilled, undefined);
+    }, `Intl.${name} has only standard members`);
+}
+test(() => {
+    const data = { data: { en: { categories: { cardinal: ["one", "other"], ordinal: ["one"] }, fn: () => "other" } }, availableLocales: ["en"] };
+    if (Intl.PluralRules && typeof Intl.PluralRules.__addLocaleData === "function")
+        Intl.PluralRules.__addLocaleData(data);
+    assert_equals(new Intl.PluralRules("en").select(1), "one");
+}, "A page that bundles locale data leaves the built-in rules alone");
+test(() => {
+    assert_array_equals([1, 2, 5, 21].map(count => new Intl.PluralRules("uk").select(count)), ["one", "few", "many", "one"]);
+    assert_equals(new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-1, "day"), "yesterday");
+    assert_equals(new Intl.ListFormat("en").format(["a", "b", "c"]), "a, b, and c");
+    assert_equals(new Intl.DisplayNames("en", { type: "region" }).of("UA"), "Ukraine");
+    assert_equals(new Intl.Locale("uk").maximize().toString(), "uk-Cyrl-UA");
+}, "Formatters keep their locale data");
+</script>

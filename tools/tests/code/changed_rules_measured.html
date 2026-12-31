@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Questions about sizes after rules are changed</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id="sheet">
+body { margin: 0; }
+#box { position: absolute; left: 0; top: 0; width: 100px; height: 50px; }
+#scroller { position: absolute; top: 100px; width: 50px; height: 50px; overflow: hidden; }
+#wide { width: 100px; height: 10px; }
+</style>
+<body>
+<div id="box"></div>
+<div id="scroller"><div id="wide"></div></div>
+<script>
+const box = document.getElementById("box");
+const questions = {
+    offsetWidth: () => box.offsetWidth,
+    clientWidth: () => box.clientWidth,
+    scrollWidth: () => box.scrollWidth,
+    getBoundingClientRect: () => box.getBoundingClientRect().width,
+    getClientRects: () => box.getClientRects()[0].width,
+    rangeRect: () => {
+        const range = document.createRange();
+        range.selectNode(box);
+        return range.getBoundingClientRect().width;
+    },
+    scrollLeft: () => {
+        const probe = document.getElementById("scroller");
+        probe.scrollLeft = 1000;
+        return probe.scrollLeft + 50;
+    },
+    getComputedStyle: () => parseFloat(getComputedStyle(box).width),
+    elementFromPoint: () => {
+        let width = 0;
+        while (width < 400 && document.elementFromPoint(width + 5, 10) === box)
+            width += 10;
+        return width;
+    },
+};
+const ways = {
+    insertRule(width) {
+        const { sheet } = document.getElementById("sheet");
+        sheet.insertRule(`#box, #wide { width: ${width}px; }`, sheet.cssRules.length);
+    },
+    declaration(width) {
+        const { cssRules } = document.getElementById("sheet").sheet;
+        cssRules[cssRules.length - 1].style.width = `${width}px`;
+    },
+    adoptedStyleSheets(width) {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`#box, #wide { width: ${width}px; }`);
+        document.adoptedStyleSheets = [sheet];
+    },
+    replaceSync(width) { document.adoptedStyleSheets[0].replaceSync(`#box, #wide { width: ${width}px; }`); },
+    adoptedRule(width) {
+        const [sheet] = document.adoptedStyleSheets;
+        sheet.insertRule(`#box, #wide { width: ${width}px; }`, sheet.cssRules.length);
+    },
+    push(width) {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`#box, #wide { width: ${width}px; }`);
+        document.adoptedStyleSheets.push(sheet);
+    },
+};
+let width = 100;
+for (const [way, change] of Object.entries(ways)) {
+    test(() => {
+        for (const [question, ask] of Object.entries(questions)) {
+            width = width === 300 ? 100 : width + 20;
+            change(width);
+            assert_equals(ask(), width, question);
+            assert_equals(ask(), width, `${question} again`);
+        }
+    }, way);
+}
+
+test(() => {
+    const { sheet } = document.getElementById("sheet");
+    const words = document.createElement("div");
+    words.innerHTML = "<p>one</p><p id=hidden>two</p>";
+    document.body.append(words);
+    assert_equals(words.innerText.replace(/\s+/g, " "), "one two");
+    const index = sheet.insertRule("#hidden { display: none; }", sheet.cssRules.length);
+    assert_equals(words.innerText, "one");
+    sheet.deleteRule(index);
+    assert_equals(words.innerText.replace(/\s+/g, " "), "one two");
+    words.remove();
+}, "innerText");
+
+test(() => {
+    const { length } = document.adoptedStyleSheets;
+    document.adoptedStyleSheets = [];
+    const [plain] = [box.offsetWidth];
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("#box { width: 330px; }");
+    document.adoptedStyleSheets = [sheet];
+    assert_equals(box.offsetWidth, 330);
+    sheet.disabled = true;
+    assert_equals(box.offsetWidth, plain);
+    sheet.disabled = false;
+    assert_equals(box.offsetWidth, 330);
+    assert_greater_than(length, 0);
+}, "disabled");
+</script>

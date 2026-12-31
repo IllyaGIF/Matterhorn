@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Margins of blocks inside inline elements</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; }
+#host { padding-top: 48px; }
+#host .item { height: 20px; }
+</style>
+<body>
+<div id="host"></div>
+<script>
+const host = document.getElementById("host");
+const top_ = markup => {
+    host.innerHTML = markup;
+    return host.querySelector(".item").getBoundingClientRect().top;
+};
+const fixed = '<b style="position:fixed;top:0;display:block;height:10px;width:10px"></b>';
+for (const [name, markup, expected] of [
+    ["A margin inside an inline element", '<div><span><div style="margin-top:62px"><div class="item"></div></div></span></div>', 110],
+    ["An empty block before the content", '<div><span><div><div style="margin-bottom:62px"></div><div class="item" style="margin-top:16px"></div></div></span></div>', 110],
+    ["An empty block that holds a fixed box", `<div><span><div><div><div style="margin-bottom:62px">${fixed}</div></div><div class="item" style="margin-top:16px"></div></div></span></div>`, 110],
+    ["The same without the inline element", `<div><div><div><div style="margin-bottom:62px">${fixed}</div></div><div class="item" style="margin-top:16px"></div></div></div>`, 110],
+    ["Spaces around the block", `<div> <span> <div><div style="margin-bottom:62px"></div><div class="item" style="margin-top:16px"></div></div> </span> </div>`, 110],
+    ["Two inline elements", '<div><span><i><div style="margin-top:62px"><div class="item"></div></div></i></span></div>', 110],
+    ["Text before the block", '<div style="font:20px/20px sans-serif">x<span><div style="margin-top:62px"><div class="item"></div></div></span></div>', 130],
+])
+    test(() => assert_equals(top_(markup), expected), name);
+
+test(() => {
+    host.innerHTML = '<div><span><div style="margin-bottom:62px"><div class="item"></div></div></span></div><div id="next">x</div>';
+    assert_equals(document.getElementById("next").getBoundingClientRect().top, 130);
+}, "A bottom margin leaves the inline element");
+for (const [name, open, close] of [["in a block", "<div", "</div>"], ["in an inline element", "<span><div", "</div></span>"]]) {
+    test(() => {
+        host.innerHTML = `<div style="max-height:50px">${open} style="height:51px;margin-bottom:10px">${close}</div><div class="item"></div>`;
+        assert_equals(host.querySelector(".item").getBoundingClientRect().top, 98);
+    }, `A cut parent keeps the bottom margin of a child ${name}`);
+}
+test(() => {
+    host.innerHTML = '<div id="parent"><span><div style="margin-top:62px"><div class="item"></div></div></span></div>';
+    assert_equals(document.getElementById("parent").getBoundingClientRect().top, 110);
+    assert_equals(document.getElementById("parent").offsetHeight, 20);
+}, "The margin moves the parent");
+</script>

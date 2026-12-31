@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Custom properties registered by scripts</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="parent"><div id="child"></div></div>
+<script>
+const parent = document.getElementById("parent"), child = document.getElementById("child");
+const value = (element, name) => getComputedStyle(element).getPropertyValue(name);
+test(() => {
+    CSS.registerProperty({ name: "--size", syntax: "<length>", inherits: false, initialValue: "3px" });
+    parent.style.setProperty("--size", "7px");
+    assert_equals(value(parent, "--size"), "7px");
+    assert_equals(value(child, "--size"), "3px");
+    child.style.width = "var(--size)";
+    assert_equals(getComputedStyle(child).width, "3px");
+}, "Properties that do not inherit fall back to their initial value");
+test(() => {
+    CSS.registerProperty({ name: "--tone", syntax: "<color> | none", inherits: true, initialValue: "none" });
+    parent.style.setProperty("--tone", "rgb(255, 0, 0)");
+    assert_equals(value(child, "--tone"), "rgb(255, 0, 0)");
+    child.style.setProperty("--tone", "12px");
+    assert_equals(value(child, "--tone"), "rgb(255, 0, 0)");
+    parent.style.setProperty("--tone", "12px");
+    assert_equals(value(parent, "--tone"), "none");
+}, "Values of another type are dropped");
+test(() => {
+    for (const [syntax, initialValue] of [["<length>+", "1px 2px"], ["<number>#", "1, 2"], ["*", "anything [ goes ]"], ["<transform-list>", "scale(2) rotate(4deg)"], ["big | small", "small"]])
+        CSS.registerProperty({ name: `--valid-${Math.random()}`, syntax, inherits: false, initialValue });
+    for (const [syntax, initialValue] of [["<length>", "2em"], ["<length>", "red"], ["<length>#", "1px 2px"], ["<unknown>", "1px"], ["", "1px"], ["<color>", "var(--other)"], ["inherit", "inherit"], ["<transform-list>+", "scale(2)"]])
+        assert_throws_dom("SyntaxError", () => CSS.registerProperty({ name: `--invalid-${Math.random()}`, syntax, inherits: false, initialValue }), `${syntax}: ${initialValue}`);
+}, "Definitions are checked");
+test(() => {
+    assert_throws_dom("InvalidModificationError", () => CSS.registerProperty({ name: "--size", syntax: "*", inherits: true }));
+    assert_throws_dom("SyntaxError", () => CSS.registerProperty({ name: "size", syntax: "*", inherits: true }));
+    assert_throws_js(TypeError, () => CSS.registerProperty({}));
+    assert_throws_js(TypeError, () => CSS.registerProperty());
+}, "Wrong names and repeated registrations fail");
+</script>

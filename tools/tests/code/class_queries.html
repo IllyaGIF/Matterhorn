@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Looking for elements by class while the document changes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const names = Array.from({ length: 40 }, (_, index) => `c${index}`).concat("\u0436", "A");
+const withClass = (root, name) => {
+    const found = [];
+    const walk = parent => {
+        for (const child of parent.children) {
+            if ((child.getAttribute("class") ?? "").split(/[\t\n\f\r ]+/).includes(name))
+                found.push(child);
+            walk(child);
+        }
+    };
+    walk(root);
+    return found;
+};
+
+for (const [title, create] of [["an element", () => document.createElement("div")], ["a fragment", () => document.createDocumentFragment()],
+    ["a shadow tree", () => document.createElement("div").attachShadow({ mode: "open" })], ["another document", () => document.implementation.createHTMLDocument("").body]]) {
+    test(() => {
+        const root = create(), other = document.implementation.createHTMLDocument("");
+        let seed = 7;
+        const random = limit => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
+        const randomName = () => names[random(names.length)];
+        const pick = () => {
+            const all = root.querySelectorAll("*");
+            return all.length ? all[random(all.length)] : null;
+        };
+        const add = element => (random(3) && pick() || root).append(element);
+        const changes = [
+            () => {
+                const element = document.createElement("p");
+                element.className = `${randomName()} ${randomName()}`;
+                add(element);
+            },
+            () => {
+                const element = other.createElement("b");
+                element.setAttribute("class", randomName());
+                add(element);
+            },
+            () => {
+                const template = document.createElement("template");
+                template.innerHTML = `<i class="${randomName()}"><u class=${randomName()}></u></i>`;
+                add(random(2) ? template.content.cloneNode(true) : document.importNode(template.content, true));
+            },
+            () => pick()?.classList.toggle(randomName()),
+            () => pick()?.removeAttribute("class"),
+            () => pick()?.setAttribute("class", ` ${randomName()}\n${randomName()} `),
+            () => {
+                const element = pick();
+                if (element)
+                    element.innerHTML = `<s class=${randomName()}></s>`;
+            },
+            () => {
+                const element = pick();
+                element?.replaceWith(element.cloneNode(true));
+            },
+            () => {
+                if (root.querySelectorAll("*").length > 50)
+                    root.replaceChildren();
+            },
+        ];
+        for (let step = 0; step < 1500; ++step) {
+            changes[random(changes.length)]();
+            const name = randomName(), expected = withClass(root, name), selector = `.${CSS.escape(name)}`;
+            if (root.querySelector(selector) !== (expected[0] ?? null))
+                assert_unreached(`first, step ${step}, ${name}`);
+            const all = [...root.querySelectorAll(selector)];
+            if (all.length !== expected.length || all.some((element, index) => element !== expected[index]))
+                assert_unreached(`all, step ${step}, ${name}`);
+        }
+    }, `Inside ${title}`);
+}
+
+test(() => {
+    const quirky = document.createElement("iframe");
+    document.body.append(quirky);
+    const page = quirky.contentDocument;
+    page.open();
+    page.write("<p class=Name></p>");
+    page.close();
+    assert_equals(page.compatMode, "BackCompat");
+    assert_equals(page.querySelector(".nAME"), page.body.firstChild);
+    quirky.remove();
+    assert_throws_dom("SyntaxError", () => document.querySelector(".1"));
+    assert_throws_js(TypeError, () => document.querySelector());
+    assert_throws_js(TypeError, () => document.createDocumentFragment().querySelector());
+    assert_equals(document.querySelector({ toString: () => "body" }), document.body);
+}, "Quirks mode, wrong selectors and conversions");
+</script>

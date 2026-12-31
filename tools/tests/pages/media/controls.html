@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Controls of a video</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0; }
+video { display: block; width: 400px; height: 200px; background: #000; }
+</style>
+<body>
+<video id="video" muted></video>
+<script>
+const video = document.getElementById("video");
+const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const press = (x, y) => test_driver_internal.click(document.body, { x, y });
+const virtualPlayer = async () => {
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media virtual"]));
+    for (let attempt = 0; !video.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    video.src = "/media/movie_5.mp4";
+};
+const ready = () => video.readyState ? Promise.resolve() : once(video, "loadedmetadata");
+
+promise_test(async () => {
+    await virtualPlayer();
+    await ready();
+    let clicks = 0;
+    const count = () => ++clicks;
+    video.addEventListener("click", count);
+    await press(24, 176);
+    video.removeEventListener("click", count);
+    assert_equals(clicks, 1);
+    assert_true(video.paused);
+}, "A video without controls leaves presses to the page");
+
+promise_test(async () => {
+    await ready();
+    video.controls = true;
+    await new Promise(requestAnimationFrame);
+    let clicks = 0;
+    const count = () => ++clicks;
+    video.addEventListener("click", count);
+    const played = once(video, "play");
+    await press(24, 176);
+    await played;
+    assert_false(video.paused);
+    const paused = once(video, "pause");
+    await press(24, 176);
+    await paused;
+    video.removeEventListener("click", count);
+    assert_equals(clicks, 0);
+}, "The play button plays and pauses");
+
+promise_test(async () => {
+    const changed = once(video, "volumechange");
+    await press(400 - 72, 176);
+    await changed;
+    assert_false(video.muted);
+}, "The sound button turns the sound on");
+
+promise_test(async t => {
+    const shown = once(document, "fullscreenchange");
+    await press(400 - 24, 176);
+    await shown;
+    assert_equals(document.fullscreenElement, video);
+    const left = once(document, "fullscreenchange");
+    await press(innerWidth - 24, innerHeight - 24);
+    await left;
+    assert_equals(document.fullscreenElement, null);
+}, "The fullscreen button enters and leaves fullscreen");
+
+promise_test(async () => {
+    const button = document.createElement("button");
+    button.style.cssText = "display:block;width:100px;height:40px";
+    button.onclick = () => video.webkitEnterFullscreen();
+    document.body.append(button);
+    assert_true(video.webkitSupportsFullscreen);
+    assert_false(video.webkitDisplayingFullscreen);
+    const begun = once(video, "webkitbeginfullscreen");
+    await press(50, 220);
+    await begun;
+    assert_true(video.webkitDisplayingFullscreen);
+    const ended = once(video, "webkitendfullscreen");
+    video.webkitExitFullscreen();
+    await ended;
+    assert_false(video.webkitDisplayingFullscreen);
+    button.remove();
+    assert_throws_dom("InvalidStateError", () => document.createElement("video").webkitEnterFullscreen());
+}, "webkitEnterFullscreen shows a video in fullscreen");
+
+promise_test(async () => {
+    video.controls = false;
+    await new Promise(requestAnimationFrame);
+    assert_equals(video.shadowRoot, null);
+    assert_equals(video.childNodes.length, 0);
+    await test_driver_internal.click(document.body, { x: 24, y: 176 });
+    assert_true(video.paused);
+}, "Controls disappear with the attribute");
+</script>

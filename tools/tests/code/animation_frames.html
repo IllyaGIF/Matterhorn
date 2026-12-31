@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Animation frames follow the display</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@keyframes move { from { margin-left: 0 } to { margin-left: 1000px } }
+#moving { width: 10px; height: 10px; animation: move 10s linear infinite }
+#resized { width: 10px; height: 10px }
+</style>
+<div id="moving"></div>
+<div id="resized"></div>
+<script>
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+const spin = duration => { const end = performance.now() + duration; while (performance.now() < end); };
+const interval = (work, late) => new Promise(resolve => {
+    const count = 60;
+    const times = [];
+    const step = () => {
+        times.push(performance.now());
+        if (times.length > count) {
+            resolve((times[count] - times[0]) / count);
+            return;
+        }
+        if (!late)
+            requestAnimationFrame(step);
+        spin(work);
+        if (late)
+            requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+});
+
+promise_test(async () => {
+    const early = await interval(8, false);
+    const late = await interval(8, true);
+    assert_approx_equals(late, early, 1.5);
+    assert_less_than(late, 19);
+}, "the frame rate does not depend on where the next frame is requested");
+
+promise_test(async () => {
+    await frame();
+    const stamps = [];
+    await new Promise(resolve => {
+        requestAnimationFrame(time => { stamps.push(time); spin(3); });
+        requestAnimationFrame(time => { stamps.push(time); resolve(); });
+    });
+    assert_equals(stamps[0], stamps[1]);
+    assert_less_than_equal(stamps[0], performance.now());
+}, "callbacks of one frame get the same time");
+
+promise_test(async () => {
+    let previous = await frame();
+    for (let index = 0; index < 20; ++index) {
+        spin(index % 5 * 6);
+        const time = await frame();
+        assert_greater_than(time, previous);
+        previous = time;
+    }
+}, "the time of every frame is later than the previous one");
+
+promise_test(async () => {
+    const time = await frame();
+    assert_approx_equals(document.timeline.currentTime, time, 0.01);
+    const expected = moving.getAnimations()[0].currentTime % 10000 / 10;
+    assert_approx_equals(parseFloat(getComputedStyle(moving).marginLeft), expected, 0.2);
+}, "animations are sampled at the time of the frame");
+
+promise_test(async () => {
+    const log = [];
+    const observer = new ResizeObserver(() => log.push("observer"));
+    observer.observe(resized);
+    await frame();
+    await frame();
+    log.length = 0;
+    await new Promise(resolve => {
+        requestAnimationFrame(() => {
+            log.push("first");
+            resized.style.width = "20px";
+            Promise.resolve().then(() => log.push("microtask"));
+        });
+        requestAnimationFrame(() => {
+            log.push("second");
+            setTimeout(resolve, 0);
+        });
+    });
+    observer.disconnect();
+    assert_array_equals(log, ["first", "microtask", "second", "observer"]);
+}, "microtasks run after each callback and resize observers after all of them");
+
+promise_test(async () => {
+    const log = [];
+    await new Promise(resolve => requestAnimationFrame(() => {
+        log.push("outer");
+        requestAnimationFrame(() => { log.push("next"); resolve(); });
+        setTimeout(() => log.push("task"), 0);
+        log.push("end");
+    }));
+    assert_array_equals(log, ["outer", "end", "task", "next"]);
+}, "a frame requested inside a callback runs in the next frame");
+
+promise_test(async () => {
+    const moving = document.getElementById("moving");
+    const resized = document.getElementById("resized");
+    const position = () => [getComputedStyle(moving).marginLeft, moving.offsetLeft, document.timeline.currentTime];
+    const run = attempt => {
+        resized.style.width = `${20 + attempt}px`;
+        const positions = [position()];
+        for (let part = 0; part < 6; ++part) {
+            spin(20);
+            resized.style.height = `${20 + part}px`;
+            positions.push(position());
+        }
+        return positions;
+    };
+    for (let attempt = 0; attempt < 5; ++attempt) {
+        const positions = await new Promise(resolve => setTimeout(() => resolve(run(attempt))));
+        for (const later of positions)
+            assert_array_equals(later, positions[0]);
+        await frame();
+        assert_greater_than_equal(document.timeline.currentTime - positions[0][2], 100);
+        assert_greater_than(position()[1], positions[0][1]);
+    }
+}, "the animation clock stands still inside a script that changes the page and catches up after it");
+</script>

@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{margin:8px;font:14px/20px sans-serif}div{height:34px}</style>
+<div><input type=range> <input type=range min=0 max=10 value=2 style="width:100px"> <input type=range disabled value=80></div>
+<div><input type=range value=30 style="accent-color:#e33;width:200px"> <input type=range style="-webkit-appearance:none;appearance:none;height:6px;background:#bbb;border-radius:3px;width:120px" value=70></div>
+<div><progress value=.3></progress> <progress></progress> <progress max=100 value=80 style="accent-color:green;width:80px"></progress></div>
+<div><meter value=.6></meter> <meter min=0 max=100 low=30 high=80 optimum=90 value=20></meter> <meter min=0 max=100 low=30 high=80 optimum=90 value=50></meter></div>
+<div dir=rtl><progress value=.3></progress> <input type=range value=20></div>
+<div><progress value=.5 style="-webkit-appearance:none;height:8px;background:#ddd;border-radius:4px"></progress> <progress value=.5 style="height:20px;width:100px"></progress> <input type=range style="height:100px;width:30px;writing-mode:vertical-lr;position:absolute;left:400px;top:150px" value=25></div>
+<div><progress id=p value=0></progress> <input type=range id=g value=0> <meter id=m value=0></meter></div>
+<script>requestAnimationFrame(()=>setTimeout(()=>{p.value=.7;g.value=60;m.value=.5},300))</script>

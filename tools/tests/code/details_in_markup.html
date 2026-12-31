@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Details elements in markup that the short parser gives up on</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="target"></div>
+<script>
+const toggled = details => new Promise(resolve => details.addEventListener("toggle", resolve, { once: true }));
+
+for (const [name, tail] of [["simple markup", ""], ["markup with a script", "<script>1<\/script>"], ["markup with an unknown element", "<x-y></x-y>"], ["unfinished markup", "<b"]]) {
+    promise_test(async () => {
+        target.innerHTML = `<details open><summary>a</summary>b</details><details name="group" open></details>${tail}`;
+        const [first, second] = target.querySelectorAll("details");
+        const events = await Promise.all([toggled(first), toggled(second)]);
+        assert_array_equals(events.map(event => event.newState), ["open", "open"]);
+        assert_true(first.open);
+        assert_equals(first.textContent, "ab");
+    }, `Details in ${name} tell once that they are open`);
+}
+
+promise_test(async () => {
+    for (let round = 0; round < 20; ++round) {
+        target.innerHTML = "<details open></details><script>1<\/script>";
+        target.innerHTML += "";
+    }
+    await toggled(target.querySelector("details"));
+    assert_equals(target.querySelectorAll("details[open]").length, 1);
+}, "Repeated replacement of the markup keeps the elements usable");
+</script>

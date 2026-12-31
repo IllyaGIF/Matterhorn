@@ -1,0 +1,17 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /System/Library/Frameworks/UIKit.framework/UIKit
+current-version: 1
+compatibility-version: 1
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    symbols:         [ _NSFontAttributeName, _NSForegroundColorAttributeName, _NSKernAttributeName,
+                       _NSParagraphStyleAttributeName, _UIAccessibilityTraitHeader, _UIKeyboardFrameEndUserInfoKey,
+                       _UIKeyboardWillChangeFrameNotification,
+                       _UILocalNotificationDefaultSoundName ]
+    objc-classes:    [ NSMutableParagraphStyle, UIDocumentInteractionController, UILocalNotification,
+                       UIPopoverController ]
+...

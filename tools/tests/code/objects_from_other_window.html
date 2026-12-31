@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Objects created by another window of the same origin</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<iframe id="frame"></iframe>
+<canvas id="canvas" width="4" height="4"></canvas>
+<script>
+const other = frame.contentWindow, otherDocument = other.document;
+otherDocument.body.innerHTML = "<p style='width: 33px; height: 5px'>x</p><form><input name=n value=v></form><canvas width=4 height=4></canvas>";
+const box = otherDocument.querySelector("p"), picture = otherDocument.querySelector("canvas");
+const pictureContext = picture.getContext("2d"), context = canvas.getContext("2d");
+pictureContext.fillStyle = "#f00";
+pictureContext.fillRect(0, 0, 4, 4);
+const bytes = () => new other.Uint8Array([104, 105]).buffer;
+const blob = () => new other.Blob([bytes()], { type: "text/x" });
+const content = buffer => new TextDecoder().decode(buffer);
+const pixel = draw => {
+    context.clearRect(0, 0, 4, 4);
+    draw();
+    return Array.from(context.getImageData(1, 1, 1, 1).data).join();
+};
+test(() => assert_equals(content(bytes()), "hi"), "TextDecoder reads a buffer");
+promise_test(async () => {
+    assert_equals(await new Blob([bytes(), blob()]).text(), "hihi");
+    assert_equals(await (await fetch(URL.createObjectURL(blob()))).text(), "hi");
+    assert_equals(structuredClone(blob()).size, 2);
+}, "A Blob takes parts");
+promise_test(async () => {
+    assert_equals(await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsText(blob());
+    }), "hi");
+}, "FileReader reads a Blob");
+promise_test(async () => {
+    assert_equals(await new Response(bytes()).text(), "hi");
+    const typed = new Response(blob());
+    assert_equals(typed.headers.get("content-type"), "text/x");
+    assert_equals(await typed.text(), "hi");
+    assert_equals(new Response(new other.URLSearchParams("a=b")).headers.get("content-type"), "application/x-www-form-urlencoded;charset=UTF-8");
+    const data = new other.FormData();
+    data.append("name", blob(), "file");
+    const received = await new Response(data).formData();
+    assert_equals(await received.get("name").text(), "hi");
+}, "A Response takes a buffer, a Blob and a form");
+promise_test(async () => {
+    const request = new Request(new other.Request("/", { method: "POST", body: bytes(), headers: { "x-a": "b" } }));
+    assert_equals(request.method, "POST");
+    assert_equals(request.headers.get("x-a"), "b");
+    assert_equals(await request.text(), "hi");
+}, "A Request copies a Request");
+test(() => {
+    const data = new FormData();
+    data.append("name", blob());
+    assert_true(data.get("name") instanceof File);
+    assert_equals(new FormData(otherDocument.forms[0]).get("n"), "v");
+}, "FormData takes a Blob and a form");
+test(() => {
+    assert_equals(pixel(() => context.drawImage(picture, 0, 0)), "255,0,0,255");
+    assert_equals(pixel(() => context.putImageData(pictureContext.getImageData(0, 0, 4, 4), 0, 0)), "255,0,0,255");
+    assert_equals(structuredClone(pictureContext.getImageData(0, 0, 4, 4)).width, 4);
+}, "A canvas draws a canvas and image data");
+promise_test(async () => {
+    const image = await other.createImageBitmap(picture);
+    assert_equals(pixel(() => context.drawImage(image, 0, 0)), "255,0,0,255");
+}, "A canvas draws an ImageBitmap");
+promise_test(async () => {
+    const channel = new MessageChannel(), moved = new other.MessageChannel();
+    channel.port2.onmessage = event => event.ports[0].postMessage("answer");
+    channel.port1.postMessage(1, [moved.port1]);
+    assert_equals(await new Promise(resolve => moved.port2.onmessage = event => resolve(event.data)), "answer");
+}, "A port is transferred through a channel");
+promise_test(async () => {
+    const widths = [];
+    await new Promise(resolve => new ResizeObserver(entries => {
+        widths.push(entries[0].contentRect.width);
+        if (widths.length === 1)
+            setTimeout(() => box.style.width = "50px", 0);
+        else
+            resolve();
+    }).observe(box));
+    assert_array_equals(widths, [33, 50]);
+}, "ResizeObserver follows an element");
+</script>

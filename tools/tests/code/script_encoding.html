@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="windows-1251">
+<title>Encoding of external scripts</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const load = (source, charset) => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    if (charset)
+        script.charset = charset;
+    script.src = source;
+    script.onload = () => resolve(window.received);
+    script.onerror = reject;
+    document.head.append(script);
+});
+
+promise_test(async () => {
+    const source = "data:text/javascript,received='%CF'";
+    assert_equals(await load(source), "\u041f");
+    assert_equals(await load(`${source};`, "windows-1252"), "\u00cf");
+    assert_equals(await load("data:text/javascript;charset=windows-1252,received='%CF'"), "\u00cf");
+    assert_equals(await load("data:text/javascript;charset=utf-8,received='%D0%9F'", "windows-1251"), "\u041f");
+    assert_equals(await load("data:text/javascript,%EF%BB%BFreceived='%D0%9F'"), "\u041f");
+}, "The response, the element and the document choose the encoding");
+</script>

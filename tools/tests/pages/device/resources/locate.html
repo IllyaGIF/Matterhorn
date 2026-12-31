@@ -1,0 +1,4 @@
+<!DOCTYPE html>
+<script>
+navigator.geolocation.getCurrentPosition(({ coords }) => parent.postMessage(coords.latitude, "*"), ({ code }) => parent.postMessage(code, "*"));
+</script>

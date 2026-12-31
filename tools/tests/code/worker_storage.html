@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Databases and caches inside workers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script type="text/plain" id="source">
+const wait = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+});
+const tasks = {
+    async write(name) {
+        const opening = indexedDB.open(name, 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore("items", { keyPath: "id" }).createIndex("size", "size");
+        const database = await wait(opening);
+        const transaction = database.transaction("items", "readwrite");
+        for (let id = 0; id < 20; ++id)
+            transaction.objectStore("items").put({ id, size: 100 - id, data: new Uint8Array([id]) });
+        await new Promise(resolve => transaction.oncomplete = resolve);
+        database.close();
+        return self.indexedDB instanceof IDBFactory;
+    },
+    async bubbling(name) {
+        const database = await wait(indexedDB.open(name));
+        const log = [];
+        const transaction = database.transaction("items", "readwrite");
+        database.onerror = event => log.push("database " + event.eventPhase);
+        transaction.onerror = event => log.push("transaction " + event.eventPhase);
+        const request = transaction.objectStore("items").add({ id: 3 });
+        request.onerror = event => { log.push("request " + event.eventPhase); event.preventDefault(); };
+        await new Promise(resolve => transaction.oncomplete = resolve);
+        database.close();
+        return log.join();
+    },
+    async cache(name) {
+        const cache = await caches.open(name);
+        await cache.put(self.origin + "/from-worker", new Response("stored", { headers: { "x-kind": "test" } }));
+        const found = await caches.match(self.origin + "/from-worker");
+        return `${await found.text()} ${found.headers.get("x-kind")} ${(await cache.keys()).length}`;
+    },
+};
+onmessage = async ({ data: [task, name] }) => {
+    try {
+        postMessage(await tasks[task](name));
+    } catch (error) {
+        postMessage(`${error.name}: ${error.message}`);
+    }
+};
+</script>
+<script>
+const address = URL.createObjectURL(new Blob([document.getElementById("source").textContent], { type: "text/javascript" }));
+const ask = (...message) => new Promise((resolve, reject) => {
+    const worker = new Worker(address);
+    worker.onmessage = event => { worker.terminate(); resolve(event.data); };
+    worker.onerror = event => reject(new Error(event.message));
+    worker.postMessage(message);
+});
+const wait = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+});
+const name = "worker-storage-" + Math.random();
+promise_test(async () => {
+    assert_equals(await ask("write", name), true);
+    const database = await wait(indexedDB.open(name));
+    const items = await wait(database.transaction("items").objectStore("items").index("size").getAll(IDBKeyRange.upperBound(83)));
+    database.close();
+    assert_array_equals(items.map(item => item.id), [19, 18, 17]);
+    assert_array_equals(items[0].data, [19]);
+}, "The page reads what a worker wrote");
+promise_test(async () => assert_equals(await ask("bubbling", name), "request 2,transaction 3,database 3"), "Failed requests bubble to the database");
+promise_test(async () => {
+    assert_equals(await ask("cache", name), "stored test 1");
+    assert_equals(await (await (await caches.open(name)).match("/from-worker")).text(), "stored");
+    await caches.delete(name);
+    await wait(indexedDB.deleteDatabase(name));
+}, "Workers and the page share caches");
+</script>

@@ -1,0 +1,100 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Values and checked states of input fields</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const make = (type, value) => {
+    const input = document.createElement("input");
+    if (type)
+        input.setAttribute("type", type);
+    if (value !== undefined)
+        input.setAttribute("value", value);
+    return input;
+};
+const values = ["", "a", " a ", "a\nb\r\nc", "\n", "5", "05.50", "#ABCDEF", "2020-02-03", "\u0436 \ud83d\ude00"];
+const plain = value => value;
+const singleLine = value => value.replace(/[\r\n]/g, "");
+const trimmed = value => singleLine(value).trim();
+
+test(() => {
+    for (const [type, expected] of [[null, singleLine], ["TEXT", singleLine], ["unknown", singleLine], ["search", singleLine], ["tel", singleLine], ["password", singleLine],
+        ["url", trimmed], ["email", trimmed], ["hidden", plain], ["submit", plain], ["reset", plain], ["button", plain], ["image", plain], ["checkbox", plain], ["radio", plain]]) {
+        for (const value of values) {
+            assert_equals(make(type, value).value, expected(value), `${type} attribute`);
+            const input = make(type);
+            input.value = value;
+            assert_equals(input.value, expected(value), `${type} property`);
+        }
+    }
+}, "Values of text fields and buttons");
+
+test(() => {
+    assert_equals(make().value, "");
+    assert_equals(make("checkbox").value, "on");
+    assert_equals(make("radio").value, "on");
+    assert_equals(make("checkbox", "").value, "");
+    assert_equals(make("submit").value, "");
+    assert_equals(make("range").value, "50");
+    assert_equals(make("range", "500").value, "100");
+    assert_equals(make("color").value, "#000000");
+    assert_equals(make("color", "#ABCDEF").value, "#abcdef");
+    assert_equals(make("number", "x").value, "");
+    assert_equals(make("number", "05.50").value, "05.50");
+    assert_equals(make("date", "2020-02-31").value, "");
+    assert_equals(make("file", "x").value, "");
+}, "Defaults and checked formats");
+
+test(() => {
+    const input = make("email", " a@b , c@d ");
+    input.multiple = true;
+    assert_equals(input.value, "a@b,c@d");
+}, "Several addresses");
+
+test(() => {
+    const input = make("text", "first");
+    assert_equals(input.value, "first");
+    input.setAttribute("value", "second");
+    assert_equals(input.value, "second");
+    input.value = "typed";
+    input.setAttribute("value", "third");
+    assert_equals(input.value, "typed");
+    input.type = "hidden";
+    assert_equals(input.value, "typed");
+}, "The attribute counts until the value is changed");
+
+test(t => {
+    const form = document.createElement("form");
+    form.innerHTML = "<input type=radio name=a checked><input type=radio name=a><input type=checkbox><input>";
+    document.body.append(form);
+    t.add_cleanup(() => form.remove());
+    const [first, second, box, text] = form.elements;
+    second.checked = true;
+    assert_array_equals([first.checked, second.checked], [false, true]);
+    for (const value of [1, "", "false", null, undefined, {}]) {
+        box.checked = value;
+        assert_equals(box.checked, !!value);
+        assert_equals(form.querySelectorAll(":checked").length, value ? 2 : 1);
+    }
+    text.checked = true;
+    text.type = "checkbox";
+    assert_true(text.checked);
+    box.removeAttribute("checked");
+    box.checked = false;
+    box.setAttribute("checked", "");
+    assert_false(box.checked);
+}, "Checked states");
+
+test(() => {
+    const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"), checked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+    assert_equals(value.get.name, "get value");
+    assert_equals(checked.get.name, "get checked");
+    assert_equals(checked.set.name, "set checked");
+    for (const target of [{}, document, document.body, null]) {
+        assert_throws_js(TypeError, () => value.get.call(target));
+        assert_throws_js(TypeError, () => checked.get.call(target));
+        assert_throws_js(TypeError, () => checked.set.call(target, true));
+    }
+}, "The accessors refuse other objects");
+</script>

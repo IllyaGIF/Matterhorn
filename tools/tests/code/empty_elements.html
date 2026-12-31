@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styles that depend on an empty element after the page has loaded</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+.box:empty + p { order: 2 }
+.box:not(:empty) ~ i { order: 3 }
+.box:not(:empty) b { order: 4 }
+</style>
+<div><div class="box" id="box"></div><p id="next"></p><i id="later"></i></div>
+<ul id="list"><li>one</li><li></li><li></li></ul>
+<script>
+const loaded = new Promise(resolve => addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const orders = () => [next, later].map(element => getComputedStyle(element).order).join(" ");
+const checks = {
+    "an element": () => box.append(document.createElement("b")),
+    "text": () => box.append("text"),
+    "markup": () => box.innerHTML = "<b></b>",
+};
+for (const [name, fill] of Object.entries(checks)) {
+    promise_test(async () => {
+        await loaded;
+        assert_equals(orders(), "2 0");
+        fill();
+        assert_equals(orders(), "0 3");
+        box.append(document.createComment("comment"));
+        assert_equals(orders(), "0 3");
+        box.firstChild.remove();
+        assert_equals(orders(), "2 0");
+        box.textContent = "";
+        assert_equals(orders(), "2 0");
+    }, `Siblings follow an element filled with ${name} and emptied again`);
+}
+
+promise_test(async () => {
+    await loaded;
+    const style = document.createElement("style");
+    style.textContent = "li:nth-child(1 of :empty) { order: 5 }";
+    document.head.append(style);
+    const seen = () => [...list.children].map(item => getComputedStyle(item).order).join(" ");
+    assert_equals(seen(), "0 5 0");
+    list.children[1].append("text");
+    assert_equals(seen(), "0 0 5");
+    list.children[1].firstChild.remove();
+    assert_equals(seen(), "0 5 0");
+}, "Positions among empty elements follow a change of text");
+</script>

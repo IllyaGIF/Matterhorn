@@ -1,0 +1,12 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /System/Library/Frameworks/Security.framework/Security
+current-version: 1
+compatibility-version: 1
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    symbols:         [ _kSecAttrAccessible, _kSecAttrAccessibleWhenUnlockedThisDeviceOnly ]
+...

@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pixels of a video in a canvas</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const open = async t => {
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media virtual"]));
+    const video = document.createElement("video");
+    for (let attempt = 0; !video.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    document.body.append(video);
+    t.add_cleanup(() => video.remove());
+    video.src = "/media/movie_5.mp4";
+    await once(video, "loadedmetadata");
+    return video;
+};
+const canvas = (width, height) => {
+    const element = document.createElement("canvas");
+    element.width = width;
+    element.height = height;
+    return element.getContext("2d");
+};
+const colour = (context, x, y) => [...context.getImageData(x, y, 1, 1).data];
+const red = [255, 0, 0, 255], green = [0, 255, 0, 255], blue = [0, 0, 255, 255], white = [255, 255, 255, 255];
+
+promise_test(async t => {
+    const context = canvas(40, 40);
+    context.drawImage(await open(t), 0, 0, 40, 40);
+    assert_array_equals(colour(context, 10, 10), red);
+    assert_array_equals(colour(context, 30, 10), green);
+    assert_array_equals(colour(context, 10, 30), blue);
+    assert_array_equals(colour(context, 30, 30), white);
+}, "drawImage paints the frame of a video");
+
+promise_test(async t => {
+    const video = await open(t);
+    const context = canvas(20, 20);
+    context.drawImage(video, video.videoWidth / 2, 0, video.videoWidth / 2, video.videoHeight / 2, 0, 0, 20, 20);
+    assert_array_equals(colour(context, 10, 10), green);
+}, "drawImage takes a part of the frame in the pixels of the video");
+
+promise_test(async t => {
+    const video = await open(t);
+    const bitmap = await createImageBitmap(video);
+    assert_equals(bitmap.width, video.videoWidth);
+    const context = canvas(bitmap.width, bitmap.height);
+    context.drawImage(bitmap, 0, 0);
+    assert_array_equals(colour(context, 1, bitmap.height - 2), blue);
+}, "An image bitmap holds the frame of a video");
+</script>

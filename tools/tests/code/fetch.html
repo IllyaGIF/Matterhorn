@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Requests, responses and headers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const data = text => `data:text/plain,${encodeURIComponent(text)}`;
+
+test(() => {
+    assert_throws_js(TypeError, () => new Headers([["a"]]));
+    assert_throws_js(TypeError, () => new Headers({ "a b": "c" }));
+    assert_throws_js(TypeError, () => new Headers({ a: "\u0416" }));
+    assert_throws_js(TypeError, () => new Headers(null));
+    const headers = new Headers({ B: " 2 ", a: "1" });
+    headers.append("b", "3");
+    assert_array_equals([...headers].flat(), ["a", "1", "b", "2, 3"]);
+}, "Headers check names and values and iterate in order");
+
+test(() => {
+    const request = new Request("/x", { headers: { Cookie: "a=b", Host: "x", "X-Own": "1" } });
+    assert_array_equals([...request.headers].flat(), ["x-own", "1"]);
+    const plain = new Request("/x", { mode: "no-cors", headers: { "Content-Type": "text/html", Accept: "text/css" } });
+    assert_array_equals([...plain.headers].flat(), ["accept", "text/css"]);
+}, "A request drops the headers a page cannot set");
+
+promise_test(async () => {
+    const request = new Request("/x", { method: "post", body: new URLSearchParams("a=1&b=2") });
+    assert_equals(request.method, "POST");
+    const copy = request.clone();
+    assert_equals(await request.text(), "a=1&b=2");
+    assert_true(request.bodyUsed);
+    assert_equals((await copy.formData()).get("b"), "2");
+    assert_throws_js(TypeError, () => request.clone());
+}, "The body of a request can be read");
+
+test(() => {
+    for (const init of [{ method: "GET", body: "a" }, { method: "TRACE" }, { mode: "navigate" }, { cache: "only-if-cached" }, { redirect: "other" }, { signal: {} }])
+        assert_throws_js(TypeError, () => new Request("/x", init));
+    assert_throws_js(TypeError, () => new Request("http://user:pass@localhost/"));
+}, "Invalid requests are rejected");
+
+test(() => {
+    const response = new Response("a", { status: 201, statusText: "Made" });
+    assert_true(response.ok);
+    response.status = 500;
+    assert_equals(response.status, 201);
+    assert_throws_js(RangeError, () => new Response("", { status: 100 }));
+    assert_throws_js(TypeError, () => new Response("a", { status: 204 }));
+    assert_throws_js(RangeError, () => Response.redirect("/x", 200));
+    assert_equals(Response.redirect("/x", 301).headers.get("location"), new URL("/x", location).href);
+    assert_equals(Response.json({ a: 1 }).headers.get("content-type"), "application/json");
+}, "Responses follow their rules");
+
+promise_test(async t => {
+    const response = new Response("text");
+    const first = response.text();
+    await promise_rejects_js(t, TypeError, response.text());
+    assert_equals(await first, "text");
+    assert_throws_js(TypeError, () => response.body.getReader());
+}, "A body is read only once");
+
+promise_test(async t => {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("exact")));
+    const integrity = `sha256-${btoa(String.fromCharCode(...digest))}`;
+    assert_equals(await (await fetch(data("exact"), { integrity })).text(), "exact");
+    await promise_rejects_js(t, TypeError, fetch(data("other"), { integrity }));
+}, "Integrity metadata is checked");
+
+promise_test(async t => {
+    const controller = new AbortController();
+    const response = await fetch(data("a"), { signal: controller.signal });
+    assert_equals(await response.text(), "a");
+    controller.abort();
+    await promise_rejects_dom(t, "AbortError", fetch(data("a"), { signal: controller.signal }));
+}, "An aborted signal rejects a request");
+
+promise_test(async () => {
+    const response = await fetch("data:text/plain;charset=x;a=%22b,c%22,body");
+    assert_equals((await response.blob()).type, response.headers.get("content-type"));
+}, "A blob keeps the type of the response");
+const outcome = element => new Promise(resolve => {
+    element.onload = () => resolve("load");
+    element.onerror = () => resolve("error");
+    document.head.append(element);
+});
+const scriptAt = address => Object.assign(document.createElement("script"), { src: address });
+promise_test(async () => {
+    assert_equals(await outcome(scriptAt("support/plain.js")), "error");
+    assert_equals(window.sniffed, undefined);
+    assert_equals(await outcome(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "support/plain.css" })), "error");
+    assert_not_equals(getComputedStyle(document.body).color, "rgb(1, 2, 3)");
+}, "nosniff blocks scripts and styles of another type");
+promise_test(async () => {
+    const other = new URL("support/restricted.js", location.href);
+    other.hostname = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    assert_equals(await outcome(scriptAt(other.href)), "error");
+    assert_equals(window.restricted, undefined);
+    assert_equals(await outcome(scriptAt("support/restricted.js")), "load");
+    assert_true(window.restricted);
+}, "Cross-Origin-Resource-Policy keeps a resource from other origins");
+</script>

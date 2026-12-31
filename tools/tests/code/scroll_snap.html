@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+#row { display: flex; width: 300px; height: 100px; overflow: hidden; }
+#row > div { flex: 0 0 200px; height: 100px; }
+</style>
+<div id="row"><div></div><div></div><div></div><div></div><div></div></div>
+<script>
+const setup = (type, align, stop = "normal") => {
+    row.style.scrollSnapType = "none";
+    row.style.scrollPadding = "0px";
+    row.style.width = "300px";
+    row.scrollLeft = 0;
+    for (const card of row.children) {
+        card.style.scrollSnapAlign = align;
+        card.style.scrollSnapStop = stop;
+        card.style.flexBasis = "200px";
+    }
+    row.style.scrollSnapType = type;
+};
+
+test(() => {
+    setup("x mandatory", "start");
+    row.scrollLeft = 290;
+    assert_equals(row.scrollLeft, 200);
+    row.scrollLeft = 310;
+    assert_equals(row.scrollLeft, 400);
+}, "a mandatory container stops at the nearest card");
+
+test(() => {
+    setup("x mandatory", "center");
+    row.scrollLeft = 340;
+    assert_equals(row.scrollLeft, 350);
+    setup("x mandatory", "end");
+    row.scrollLeft = 340;
+    assert_equals(row.scrollLeft, 300);
+}, "cards align by their center and end");
+
+test(() => {
+    setup("x proximity", "start");
+    row.scrollLeft = 230;
+    assert_equals(row.scrollLeft, 200);
+    for (const card of row.children)
+        card.style.scrollSnapAlign = "none";
+    row.children[4].style.scrollSnapAlign = "start";
+    row.scrollLeft = 230;
+    assert_equals(row.scrollLeft, 230);
+}, "proximity leaves a distant position alone");
+
+test(() => {
+    setup("x mandatory", "start");
+    row.scrollBy(20, 0);
+    assert_equals(row.scrollLeft, 200);
+    row.scrollBy(-20, 0);
+    assert_equals(row.scrollLeft, 0);
+}, "scrollBy moves to a card in its direction");
+
+test(() => {
+    setup("x mandatory", "start", "always");
+    row.scrollBy(500, 0);
+    assert_equals(row.scrollLeft, 200);
+    row.scrollTo(600, 0);
+    assert_equals(row.scrollLeft, 600);
+}, "scroll-snap-stop holds scrollBy at the first card");
+
+test(() => {
+    setup("x mandatory", "start");
+    row.style.scrollPadding = "0 0 0 30px";
+    row.scrollLeft = 390;
+    assert_equals(row.scrollLeft, 370);
+}, "scroll-padding shifts the stop");
+
+test(() => {
+    setup("x mandatory", "start");
+    row.scrollLeft = 400;
+    for (const card of row.children)
+        card.style.flexBasis = "250px";
+    assert_equals(row.scrollLeft, 500);
+}, "the container stays on its card after layout");
+
+test(() => {
+    setup("y mandatory", "start");
+    row.scrollLeft = 230;
+    assert_equals(row.scrollLeft, 230);
+}, "the other axis scrolls freely");
+
+test(() => {
+    setup("x mandatory", "start");
+    row.scrollLeft = 400;
+    const card = row.children[2];
+    card.remove();
+    assert_equals(row.scrollLeft, 400);
+    row.append(card);
+}, "removing the current card moves to another one");
+</script>

@@ -1,0 +1,138 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web Locks</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const { locks } = navigator;
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+let serial = 0;
+const fresh = () => `lock ${++serial}`;
+const hold = (name, options = {}) => new Promise((ready, fail) => {
+    let release;
+    const held = new Promise(resolve => release = resolve);
+    const finished = locks.request(name, options, lock => {
+        ready({ lock, release, finished });
+        return held;
+    });
+    finished.catch(fail);
+});
+promise_test(async t => {
+    const name = fresh();
+    assert_equals(await locks.request(name, lock => {
+        assert_true(lock instanceof Lock);
+        assert_equals(lock.name, name);
+        assert_equals(lock.mode, "exclusive");
+        return 7;
+    }), 7);
+    assert_equals(await locks.request(name, { mode: "shared" }, async lock => lock.mode), "shared");
+    const error = new Error("inside");
+    await promise_rejects_exactly(t, error, locks.request(name, () => { throw error; }));
+    await promise_rejects_exactly(t, error, locks.request(name, () => Promise.reject(error)));
+    assert_equals((await locks.query()).held.length, 0);
+}, "The result of the callback settles the request and releases the lock");
+promise_test(async t => {
+    await promise_rejects_js(t, TypeError, locks.request("a"));
+    await promise_rejects_js(t, TypeError, locks.request("a", {}, null));
+    await promise_rejects_js(t, TypeError, locks.request("a", { mode: "other" }, () => {}));
+    await promise_rejects_dom(t, "NotSupportedError", locks.request("-a", () => {}));
+    await promise_rejects_dom(t, "NotSupportedError", locks.request("a", { steal: true, ifAvailable: true }, () => {}));
+    await promise_rejects_dom(t, "NotSupportedError", locks.request("a", { steal: true, mode: "shared" }, () => {}));
+    await promise_rejects_dom(t, "NotSupportedError", locks.request("a", { ifAvailable: true, signal: new AbortController().signal }, () => {}));
+    assert_throws_js(TypeError, () => new LockManager());
+}, "Invalid requests are rejected");
+promise_test(async () => {
+    const name = fresh(), log = [];
+    const first = await hold(name);
+    const requests = [["exclusive", 1], ["shared", 2], ["shared", 3], ["exclusive", 4], ["shared", 5]].map(([mode, id]) =>
+        locks.request(name, { mode }, async () => {
+            log.push(`+${id}`);
+            await pause(20);
+            log.push(`-${id}`);
+        }));
+    await pause(30);
+    assert_array_equals(log, []);
+    const { held, pending } = await locks.query();
+    assert_array_equals(held.map(entry => entry.mode), ["exclusive"]);
+    assert_array_equals(pending.map(entry => entry.mode), ["exclusive", "shared", "shared", "exclusive", "shared"]);
+    assert_equals(held[0].clientId, pending[0].clientId);
+    first.release();
+    await Promise.all(requests);
+    assert_array_equals(log, ["+1", "-1", "+2", "+3", "-2", "-3", "+4", "-4", "+5", "-5"]);
+}, "Requests are granted in order and shared locks overlap");
+promise_test(async () => {
+    const name = fresh();
+    const first = await hold(name);
+    assert_equals(await locks.request(name, { ifAvailable: true }, lock => lock), null);
+    first.release();
+    await first.finished;
+    assert_equals(await locks.request(name, { ifAvailable: true }, lock => lock.name), name);
+}, "ifAvailable does not wait");
+promise_test(async t => {
+    const name = fresh();
+    const first = await hold(name), controller = new AbortController();
+    const waiting = locks.request(name, { signal: controller.signal }, () => assert_unreached());
+    const next = locks.request(name, () => "next");
+    controller.abort("reason");
+    await promise_rejects_exactly(t, "reason", waiting);
+    await promise_rejects_exactly(t, "reason", locks.request(name, { signal: controller.signal }, () => assert_unreached()));
+    first.release();
+    assert_equals(await next, "next");
+}, "A waiting request can be aborted");
+promise_test(async t => {
+    const name = fresh();
+    const first = await hold(name);
+    const waiting = locks.request(name, () => "waited");
+    const stolen = await hold(name, { steal: true });
+    await promise_rejects_dom(t, "AbortError", first.finished);
+    first.release();
+    await pause(20);
+    assert_equals((await locks.query()).held.length, 1);
+    stolen.release();
+    assert_equals(await waiting, "waited");
+}, "A lock can be stolen");
+promise_test(async () => {
+    const name = fresh(), frame = document.createElement("iframe");
+    frame.src = "support/blank.html";
+    await new Promise(resolve => {
+        frame.onload = resolve;
+        document.body.append(frame);
+    });
+    await new Promise(resolve => frame.contentWindow.navigator.locks.request(name, () => {
+        resolve();
+        return new Promise(() => {});
+    }));
+    let granted = false;
+    const waiting = locks.request(name, () => granted = true);
+    await pause(30);
+    assert_false(granted);
+    const { held } = await locks.query();
+    assert_equals(held.length, 1);
+    assert_not_equals(held[0].clientId, (await locks.query()).pending[0].clientId);
+    frame.remove();
+    await waiting;
+    assert_true(granted);
+}, "Windows of one origin share locks and a removed window releases them");
+promise_test(async () => {
+    const name = fresh();
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        navigator.locks.request(${JSON.stringify(name)}, async lock => {
+            const { held } = await navigator.locks.query();
+            postMessage([lock.mode, held.length, typeof LockManager]);
+            await new Promise(resolve => onmessage = resolve);
+            return "done";
+        }).then(value => navigator.locks.request("second", () => { postMessage(value); return new Promise(() => {}); }));
+    `])));
+    const next = () => new Promise(resolve => worker.onmessage = event => resolve(event.data));
+    assert_array_equals(await next(), ["exclusive", 1, "function"]);
+    assert_equals(await locks.request(name, { ifAvailable: true }, lock => lock), null);
+    const waiting = locks.request(name, () => "window");
+    worker.postMessage(0);
+    assert_equals(await next(), "done");
+    assert_equals(await waiting, "window");
+    const second = locks.request("second", () => "released");
+    worker.terminate();
+    assert_equals(await second, "released");
+}, "Workers share locks and release them when they end");
+</script>

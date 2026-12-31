@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Elements created in a namespace</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const svg = "http://www.w3.org/2000/svg", math = "http://www.w3.org/1998/Math/MathML", html = "http://www.w3.org/1999/xhtml";
+const parts = element => [element.namespaceURI, element.prefix, element.localName, element.tagName];
+
+test(() => {
+    for (const name of ["svg", "path", "g", "linearGradient", "feGaussianBlur", "font-face", "PATH", "a1"])
+        assert_array_equals(parts(document.createElementNS(svg, name)), [svg, null, name, name]);
+    assert_array_equals(parts(document.createElementNS(math, "mfrac")), [math, null, "mfrac", "mfrac"]);
+    assert_equals(Object.getPrototypeOf(document.createElementNS(svg, "path")), SVGPathElement.prototype);
+    assert_equals(Object.getPrototypeOf(document.createElementNS(svg, "svg")), SVGSVGElement.prototype);
+}, "Names without a prefix");
+
+test(() => {
+    assert_array_equals(parts(document.createElementNS(svg, "s:path")), [svg, "s", "path", "s:path"]);
+    assert_array_equals(parts(document.createElementNS(html, "div")), [html, null, "div", "DIV"]);
+    assert_array_equals(parts(document.createElementNS(null, "div")), [null, null, "div", "div"]);
+    assert_array_equals(parts(document.createElementNS("", "div")), [null, null, "div", "div"]);
+    assert_array_equals(parts(document.createElementNS("urn:x", "div")), ["urn:x", null, "div", "div"]);
+    assert_array_equals(parts(document.createElementNS(svg, "\u00e9t\u00e9")), [svg, null, "\u00e9t\u00e9", "\u00e9t\u00e9"]);
+}, "Prefixes and other namespaces");
+
+test(() => {
+    for (const name of ["", "1a", "a b", "a>", ":a", "a:", "-a"])
+        assert_throws_dom("InvalidCharacterError", () => document.createElementNS(svg, name), name);
+    assert_throws_dom("NamespaceError", () => document.createElementNS(svg, "xmlns"));
+    assert_throws_dom("NamespaceError", () => document.createElementNS(svg, "xml:a"));
+    assert_throws_dom("NamespaceError", () => document.createElementNS(null, "a:b"));
+}, "Invalid names");
+
+test(() => {
+    const order = [];
+    const element = document.createElementNS({ toString() { order.push("namespace"); return svg; } }, { toString() { order.push("name"); return "g"; } });
+    assert_array_equals(order, ["namespace", "name"]);
+    assert_array_equals(parts(element), [svg, null, "g", "g"]);
+    assert_throws_js(TypeError, () => document.createElementNS(svg));
+    assert_throws_js(TypeError, () => document.createElementNS.call({}, svg, "g"));
+    assert_throws_js(TypeError, () => document.createElementNS.call(document.body, svg, "g"));
+}, "Conversions and receivers");
+
+test(() => {
+    const other = document.implementation.createHTMLDocument("");
+    assert_equals(other.createElementNS(svg, "path").ownerDocument, other);
+    const xml = document.implementation.createDocument(null, null);
+    assert_equals(xml.createElementNS(svg, "path").ownerDocument, xml);
+    assert_equals(document.createElementNS(svg, "path").ownerDocument, document);
+    assert_not_equals(document.createElementNS(svg, "path"), document.createElementNS(svg, "path"));
+}, "The document of the element");
+</script>

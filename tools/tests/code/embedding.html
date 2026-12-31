@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Embedding rules and frames that fail to load</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const blank = "/common/blank.html";
+const respond = headers => `${blank}?pipe=${headers.map(([name, value]) => `header(${name},${encodeURIComponent(value)})`).join("|")}`;
+const loadFrame = (address, attributes = {}) => new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    for (const name in attributes)
+        frame.setAttribute(name, attributes[name]);
+    frame.src = address;
+    frame.onload = () => resolve(frame);
+    document.body.append(frame);
+});
+const isBlocked = frame => {
+    try {
+        return frame.contentDocument === null && !frame.contentWindow.location.href;
+    } catch (error) {
+        return error.name === "SecurityError";
+    }
+};
+
+for (const [headers, allowed] of [
+    [[["Content-Security-Policy", `frame-ancestors ${location.host}`]], true],
+    [[["Content-Security-Policy", "frame-ancestors http:"]], true],
+    [[["Content-Security-Policy", "frame-ancestors https:"]], false],
+    [[["Content-Security-Policy", `frame-ancestors http://${location.hostname}:*`]], true],
+    [[["Content-Security-Policy", `frame-ancestors *:${location.port}`]], true],
+    [[["Content-Security-Policy", "frame-ancestors 'none'"]], false],
+    [[["Content-Security-Policy", "frame-ancestors"]], false],
+    [[["Content-Security-Policy", "frame-ancestors 'self'; frame-ancestors 'none'"]], true],
+    [[["Content-Security-Policy", "frame-ancestors *"], ["X-Frame-Options", "DENY"]], true],
+    [[["X-Frame-Options", "DENY"]], false],
+    [[["X-Frame-Options", "SAMEORIGIN"]], true],
+    [[["X-Frame-Options", "ALLOW-FROM http://example.test"]], true],
+]) {
+    promise_test(async t => {
+        const frame = await loadFrame(respond(headers));
+        t.add_cleanup(() => frame.remove());
+        assert_equals(isBlocked(frame), !allowed);
+    }, `${headers.map(header => header.join(": ")).join(", ")} ${allowed ? "allows" : "blocks"} the frame`);
+}
+
+promise_test(async t => {
+    const frame = await loadFrame(blank);
+    t.add_cleanup(() => frame.remove());
+    const page = frame.contentDocument;
+    frame.contentWindow.location = respond([["Content-Disposition", "attachment"]]);
+    await new Promise(resolve => t.step_timeout(resolve, 300));
+    assert_equals(frame.contentDocument, page);
+}, "A download keeps the document of the frame");
+
+promise_test(async t => {
+    const frame = await loadFrame(respond([["Content-Security-Policy", "upgrade-insecure-requests"]]));
+    t.add_cleanup(() => frame.remove());
+    const page = frame.contentDocument;
+    const address = `http://not-trusted.invalid:${location.port}/image.png`;
+    const image = page.createElement("img");
+    const failed = new Promise(resolve => { image.onerror = resolve; });
+    image.src = address;
+    page.body.append(image);
+    await failed;
+    assert_equals(image.src, address);
+}, "Upgrading an address does not change the attribute");
+</script>

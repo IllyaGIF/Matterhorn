@@ -1,0 +1,15 @@
+RU AdList, list of advertising servers
+https://github.com/easylist/ruadlist
+Commit 06fb3877fb7187bc31f8bcaac63de6ef95d28ca5, file advblock/adservers.txt
+
+Created by Akuma (DemonSat) from the filters of denis-ovs.narod.ru. Worked on by
+denis-ovs, Akuma, Radik245, Lain_13 and dimisa. Contains parts of the lists by
+MORPEH and Fanboy, results of studying the UA-IX Banlist and some rules from
+Reek's Anti-Adblock Killer (https://github.com/reek/anti-adblock-killer).
+
+Licensed under the Creative Commons Attribution 3.0 Unported License.
+https://creativecommons.org/licenses/by/3.0/legalcode
+
+adservers.txt is unchanged. The build turns the rules that block a whole host
+into the table blocked_hosts.bin together with the host names of AdAway. Rules
+with other conditions are left out.

@@ -1,0 +1,152 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windows of removed frames keep their origin</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const sameOrigin = new URL("support/window_peer.html", location), otherOrigin = new URL(sameOrigin);
+otherOrigin.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const outcome = action => { try { return String(action()); } catch (error) { return error.name; } };
+let serial = 0;
+const open = async (base, sandbox) => {
+    const frame = document.createElement("iframe"), query = "?" + ++serial;
+    if (sandbox !== undefined)
+        frame.setAttribute("sandbox", sandbox);
+    const loaded = new Promise(resolve => addEventListener("message", function listen(event) {
+        if (event.source === frame.contentWindow && event.data.ready === query) {
+            removeEventListener("message", listen);
+            resolve();
+        }
+    }));
+    frame.src = base.href + query;
+    document.body.append(frame);
+    await loaded;
+    return frame;
+};
+const loads = (query, source) => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (event.data.ready === query && (!source || event.source === source)) {
+        removeEventListener("message", listen);
+        resolve(event.source);
+    }
+}));
+const reads = target => ({
+    "document": () => target.document, "variable": () => target.secret, "missing": () => target.missing, "function": () => target.readGlobals, "eval": () => target.eval,
+    "in": () => "secret" in target, "write": () => { target.secret = 1; }, "define": () => Object.defineProperty(target, "secret", { value: 1 }),
+    "descriptor": () => Object.getOwnPropertyDescriptor(target, "secret"), "Reflect": () => Reflect.get(target, "document"),
+    "delete": () => { "use strict"; delete target.secret; }, "Reflect.set": () => Reflect.set(target, "secret", 1), "Reflect.has": () => Reflect.has(target, "document"),
+    "defineProperty": () => Reflect.defineProperty(target, "added", { value: 1, configurable: true }), "Reflect.descriptor": () => Reflect.getOwnPropertyDescriptor(target, "document"),
+    "method": () => target.readGlobals(), "getSelection": () => target.getSelection(), "getComputedStyle": () => target.getComputedStyle, "localStorage": () => target.localStorage,
+    "number": () => target[0], "large number": () => target[7], "symbol": () => target[Symbol.iterator], "name": () => target.name, "history": () => target.history,
+    "constructor": () => target.constructor, "Function": () => target.Function("return document")(), "href": () => target.location.href, "setPrototypeOf": () => Object.setPrototypeOf(target, {}), "preventExtensions": () => Object.preventExtensions(target),
+});
+const refusedNow = (target, name) => {
+    const actions = reads(target);
+    for (const action in actions)
+        assert_equals(outcome(actions[action]), "SecurityError", `${name}: ${action}`);
+    for (const through of [() => target.window.window.document, () => target.self.secret, () => target.frames.document, () => target.parent.frames[0].document])
+        assert_true(["SecurityError", "TypeError"].includes(outcome(through)), `${name}: ${through}`);
+    assert_equals(Object.getPrototypeOf(target), null, name);
+    const keys = Reflect.ownKeys(target).map(String);
+    for (const key of ["document", "secret", "readGlobals", "eval", "localStorage"])
+        assert_false(keys.includes(key), `${name}: ${key}`);
+    assert_equals(Object.keys(target).filter(key => !/^\d+$/.test(key)).length, 0, name);
+    for (const key in target)
+        assert_true(/^\d+$/.test(key), `${name}: ${key}`);
+};
+const later = t => new Promise(resolve => t.step_timeout(resolve, 150));
+
+promise_test(async t => {
+    for (const [name, base, sandbox] of [["another host", otherOrigin], ["sandbox", sameOrigin, "allow-scripts"], ["sandbox of another host", otherOrigin, "allow-scripts"]]) {
+        const frame = await open(base, sandbox), inner = frame.contentWindow;
+        refusedNow(inner, `${name} before`);
+        frame.remove();
+        refusedNow(inner, `${name} right after`);
+        await Promise.resolve();
+        refusedNow(inner, `${name} in a microtask`);
+        await later(t);
+        refusedNow(inner, `${name} later`);
+        assert_equals(inner.closed, true);
+        assert_equals(inner.parent, null);
+        assert_true(frame.contentWindow === null && frame.contentDocument === null);
+    }
+}, "A removed window of another origin stays closed to the page");
+
+promise_test(async t => {
+    const frame = await open(otherOrigin), inner = frame.contentWindow, emptied = document.createElement("div");
+    document.body.append(emptied);
+    const second = await open(otherOrigin), other = second.contentWindow;
+    emptied.append(document.createElement("i"));
+    frame.replaceWith(emptied);
+    refusedNow(inner, "replaced");
+    second.src = "about:blank";
+    second.remove();
+    refusedNow(other, "removed during a navigation");
+}, "Other ways to remove a frame");
+
+promise_test(async t => {
+    const frame = await open(otherOrigin), index = Array.from({ length }, (_, index) => window[index]).indexOf(frame.contentWindow), inner = window[index];
+    const held = { window: inner, parent: inner.parent };
+    frame.remove();
+    refusedNow(inner, "read by its number");
+    refusedNow(held.window, "held in an object");
+    assert_true(window[index] !== inner);
+    try { document.domain = location.hostname; } catch {}
+    const again = await open(otherOrigin), other = again.contentWindow;
+    again.remove();
+    refusedNow(other, "after setting document.domain");
+}, "Windows read by number and after document.domain");
+
+promise_test(async t => {
+    const opened = window.open(otherOrigin.href + "?opened");
+    t.add_cleanup(() => opened.close());
+    await loads("?opened", opened);
+    refusedNow(opened, "opened");
+    opened.close();
+    refusedNow(opened, "closed a moment ago");
+    await later(t);
+    refusedNow(opened, "closed");
+    assert_equals(opened.closed, true);
+}, "Opened windows of another origin");
+
+promise_test(async t => {
+    const outer = await open(sameOrigin), middle = outer.contentWindow;
+    const child = middle.document.createElement("iframe");
+    child.src = otherOrigin.href + "?nested";
+    const loaded = new Promise(resolve => middle.addEventListener("message", event => event.data.ready === "?nested" && resolve()));
+    middle.document.body.append(child);
+    await loaded;
+    const inner = child.contentWindow;
+    refusedNow(inner, "nested");
+    outer.remove();
+    refusedNow(inner, "removed together with its parent");
+    assert_equals(outcome(() => middle.secret.slice(0, 6)), "secret");
+}, "A frame inside a removed frame");
+
+promise_test(async () => {
+    const frame = await open(sameOrigin), inner = frame.contentWindow, read = inner.readGlobals, document_ = inner.document;
+    frame.remove();
+    assert_equals(inner.document, document_);
+    assert_true(inner.secret.startsWith("secret of "));
+    assert_equals(read().join(), inner.secret + ",string,true");
+    assert_equals(inner.closed, true);
+    assert_true("secret" in inner && Reflect.ownKeys(inner).includes("secret") && Object.getPrototypeOf(inner) !== null);
+    inner.secret = "changed";
+    assert_equals(read()[0], "changed");
+    assert_true(document_.body.isConnected && document_.querySelector("script") !== null);
+}, "A removed window of the same origin and its own code still work");
+
+promise_test(async () => {
+    const frame = await open(sameOrigin), inner = frame.contentWindow, own = inner.eval("(name => window[name])");
+    const query = "?left";
+    const loaded = new Promise(resolve => addEventListener("message", event => event.data.ready === query && resolve()));
+    frame.src = otherOrigin.href + query;
+    await loaded;
+    refusedNow(inner, "after leaving the origin");
+    frame.remove();
+    for (const name of ["document", "secret"]) {
+        assert_not_equals(outcome(() => inner[name]), "secret of ?left");
+        assert_not_equals(outcome(() => own(name)), "secret of ?left");
+    }
+}, "A window that left its origin does not open when it is removed");
+</script>

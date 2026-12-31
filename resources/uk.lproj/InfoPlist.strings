@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Сайти, яким ви дозволите, побачать, де ви перебуваєте.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Matterhorn прикріплює вибрані фото на сайти та зберігає зображення у «Фото».</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Matterhorn прикріплює на сайти зроблені вами фото.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Matterhorn записує звук разом із відео, яке ви знімаєте для сайту.</string>
+</dict>
+</plist>

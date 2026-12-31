@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nodes and subscriptions of a frame whose window is taken before its document arrives</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const early = () => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<!doctype html><body>";
+    const loaded = new Promise(resolve => { frame.onload = resolve; });
+    document.body.append(frame);
+    frame.contentWindow.taken = true;
+    return { frame, initial: frame.contentDocument, loaded };
+};
+const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+promise_test(async () => {
+    for (let round = 0; round < 5; ++round) {
+        const { frame, initial, loaded } = early();
+        const element = initial.createElement("p");
+        element.append("text");
+        initial.body.innerHTML = "<b>1</b><table><tr><td>2</table>";
+        const parsed = [...initial.body.childNodes];
+        await loaded;
+        assert_not_equals(frame.contentDocument, initial);
+        frame.contentDocument.body.append(element, ...parsed);
+        assert_greater_than(element.offsetWidth, 0);
+        assert_equals(element.ownerDocument, frame.contentDocument);
+        await pause(20);
+        frame.remove();
+        await pause(20);
+    }
+}, "Nodes of the initial document outlive the frame they were moved in");
+
+promise_test(async () => {
+    const { frame, loaded } = early();
+    await loaded;
+    assert_true(frame.contentWindow.taken);
+    const target = frame.contentDocument.body;
+    target.innerHTML = "<details open></details>";
+    const event = await new Promise(resolve => { target.firstChild.ontoggle = resolve; });
+    assert_equals(event.newState, "open");
+    frame.remove();
+}, "The arrived document tells about details that its markup opens");
+</script>

@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>An ended animation that becomes endless starts again</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@keyframes slide { from { left: 0 } to { left: 10px } }
+.box { position: relative; width: 10px; height: 10px; animation: slide 50ms }
+.endless { animation-iteration-count: infinite }
+.delayed { animation-iteration-count: infinite; animation-delay: 10ms }
+.alternate { animation-iteration-count: infinite; animation-direction: alternate }
+.marked::before { content: "a"; position: relative; animation: slide 50ms }
+.marked.endless::before { animation-iteration-count: infinite }
+.longer { animation-iteration-count: 1000 }
+</style>
+<body>
+<script>
+const next = (element, type) => new Promise(resolve => element.addEventListener(type, resolve, { once: true }));
+const restart = async (test, name) => {
+    const element = document.createElement("div");
+    element.className = "box";
+    document.body.append(element);
+    test.add_cleanup(() => element.remove());
+    const errors = [];
+    const note = event => errors.push(event.message);
+    addEventListener("error", note);
+    test.add_cleanup(() => removeEventListener("error", note));
+    await next(element, "animationend");
+    element.classList.add(name);
+    const event = await Promise.race([next(element, "animationstart"), new Promise(resolve => setTimeout(resolve, 1000))]);
+    assert_array_equals(errors, []);
+    assert_true(!!event, "animationstart arrives");
+    assert_true(event.isTrusted);
+    assert_equals(event.animationName, "slide");
+    assert_equals(event.animation?.playState ?? "running", "running");
+    return event.elapsedTime;
+};
+for (const name of ["endless", "delayed", "alternate"])
+    promise_test(async test => assert_equals(await restart(test, name), Infinity), `The class ${name}`);
+promise_test(async test => {
+    const element = document.createElement("div");
+    element.className = "marked";
+    document.body.append(element);
+    test.add_cleanup(() => element.remove());
+    await next(element, "animationend");
+    element.classList.add("endless");
+    const event = await Promise.race([next(element, "animationstart"), new Promise(resolve => setTimeout(resolve, 1000))]);
+    assert_true(!!event, "animationstart arrives");
+    assert_equals(event.pseudoElement, "::before");
+    assert_equals(event.elapsedTime, Infinity);
+}, "A pseudo-element");
+promise_test(async test => assert_approx_equals(await restart(test, "longer"), 50, 0.001), "A finite number of iterations");
+test(() => {
+    for (const elapsedTime of [Infinity, -Infinity, NaN])
+        assert_throws_js(TypeError, () => new AnimationEvent("animationstart", { elapsedTime }));
+    assert_equals(new AnimationEvent("animationstart", { elapsedTime: 2 }).elapsedTime, 2);
+}, "Pages still cannot create an event with an unbounded time");
+</script>

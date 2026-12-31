@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Возможности устройства</title>
+<style>
+body { margin: 0 auto; padding: 12px; max-width: 480px; font: 16px/1.4 sans-serif; color: #222; background: #fff }
+h1 { font-size: 20px; margin: 0 0 8px }
+h2 { font-size: 17px; margin: 18px 0 6px }
+button { font: inherit; padding: 8px 14px; margin: 0 6px 6px 0 }
+output { display: block; white-space: pre-wrap; padding: 8px; background: #eee; min-height: 22px }
+video { display: block; width: 100%; background: #000 }
+#ball { width: 24px; height: 24px; border-radius: 12px; background: #06c }
+#field { height: 120px; background: #eee; margin-bottom: 6px; overflow: hidden }
+::cue(b) { color: #fd0 }
+</style>
+<h1>Возможности устройства</h1>
+<output id="context"></output>
+
+<h2>Местоположение</h2>
+<button id="locate">Где я</button><button id="follow">Следить</button><button id="unfollow">Стоп</button>
+<output id="place"></output>
+
+<h2>Наклон и движение</h2>
+<button id="tilt">Включить</button><button id="level">Выключить</button>
+<div id="field"><div id="ball"></div></div>
+<output id="angles"></output>
+
+<h2>Датчики</h2>
+<button id="sense">Включить</button><button id="rest">Выключить</button>
+<output id="sensors"></output>
+
+<h2>Уведомление</h2>
+<button id="notify">Показать</button>
+<output id="notice"></output>
+
+<h2>Субтитры</h2>
+<video id="movie" controls playsinline></video>
+<button id="captions">Субтитры: включены</button>
+<output id="tracks"></output>
+
+<script>
+const byId = id => document.getElementById(id);
+const say = (id, text) => { byId(id).textContent = text; };
+const number = (value, digits = 1) => value === null || value === undefined ? "нет" : value.toFixed(digits);
+say("context", isSecureContext ? "Страница открыта безопасно, всё доступно." : "Страница открыта небезопасно: местоположение, датчики и уведомления не заработают. Нужен адрес https, localhost или файл.");
+
+const placeOptions = { enableHighAccuracy: true, timeout: 30000 };
+const placeFailures = { 1: "Доступ запрещён", 2: "Место определить не удалось", 3: "Время ожидания вышло" };
+const showPlace = ({ coords, timestamp }) => say("place", `Широта ${number(coords.latitude, 6)}\nДолгота ${number(coords.longitude, 6)}\nТочность ${number(coords.accuracy, 0)} м\nВысота ${number(coords.altitude, 0)}\nСкорость ${number(coords.speed)}\n${new Date(timestamp).toLocaleTimeString()}`);
+const failPlace = error => say("place", `${placeFailures[error.code]}: ${error.message}`);
+let watch = null;
+const stopFollowing = () => {
+    if (watch !== null)
+        navigator.geolocation.clearWatch(watch);
+    watch = null;
+};
+byId("locate").onclick = () => { say("place", "Определяю…"); navigator.geolocation.getCurrentPosition(showPlace, failPlace, placeOptions); };
+byId("follow").onclick = () => { stopFollowing(); say("place", "Слежу…"); watch = navigator.geolocation.watchPosition(showPlace, failPlace, placeOptions); };
+byId("unfollow").onclick = stopFollowing;
+
+const readings = { turn: "", move: "" };
+const showAngles = () => say("angles", `${readings.turn}\n${readings.move}`);
+const turned = event => {
+    readings.turn = `Поворот ${number(event.alpha)}, вперёд-назад ${number(event.beta)}, влево-вправо ${number(event.gamma)}`;
+    const field = byId("field"), limit = value => Math.max(-1, Math.min(1, value / 45));
+    const x = (limit(event.gamma) + 1) / 2 * (field.clientWidth - 24), y = (limit(event.beta) + 1) / 2 * (field.clientHeight - 24);
+    byId("ball").style.transform = `translate(${x}px, ${y}px)`;
+    showAngles();
+};
+const moved = ({ accelerationIncludingGravity: pull, rotationRate: spin }) => {
+    readings.move = `Ускорение ${number(pull?.x)} ${number(pull?.y)} ${number(pull?.z)}\nВращение ${number(spin?.alpha)} ${number(spin?.beta)} ${number(spin?.gamma)}`;
+    showAngles();
+};
+byId("tilt").onclick = async () => {
+    const answers = [];
+    for (const type of [DeviceOrientationEvent, DeviceMotionEvent])
+        answers.push(type.requestPermission ? await type.requestPermission() : "granted");
+    if (answers.includes("denied")) {
+        say("angles", "Доступ запрещён");
+        return;
+    }
+    say("angles", "Жду данных…");
+    addEventListener("deviceorientation", turned);
+    addEventListener("devicemotion", moved);
+};
+byId("level").onclick = () => { removeEventListener("deviceorientation", turned); removeEventListener("devicemotion", moved); };
+
+const sensorTypes = [["Accelerometer", "Ускорение"], ["LinearAccelerationSensor", "Без притяжения"], ["GravitySensor", "Притяжение"], ["Gyroscope", "Гироскоп"], ["Magnetometer", "Магнитометр"], ["AbsoluteOrientationSensor", "Положение"]];
+let running = [];
+const values = new Map();
+const showSensors = () => say("sensors", Array.from(values, ([title, value]) => `${title}: ${value}`).join("\n"));
+const stopSensors = () => { running.forEach(sensor => sensor.stop()); running = []; };
+byId("rest").onclick = stopSensors;
+byId("sense").onclick = () => {
+    stopSensors();
+    for (const [name, title] of sensorTypes) {
+        if (!(name in window)) {
+            values.set(title, "браузер не поддерживает");
+            continue;
+        }
+        const sensor = new window[name]({ frequency: 10 });
+        values.set(title, "жду данных");
+        sensor.onreading = () => { values.set(title, (sensor.quaternion ?? [sensor.x, sensor.y, sensor.z]).map(value => number(value, 2)).join("  ")); showSensors(); };
+        sensor.onerror = ({ error }) => { values.set(title, error.name === "NotReadableError" ? "нет такого датчика" : error.name); showSensors(); };
+        sensor.start();
+        running.push(sensor);
+    }
+    showSensors();
+};
+
+byId("notify").onclick = async () => {
+    const answer = await Notification.requestPermission();
+    if (answer !== "granted") {
+        say("notice", answer === "denied" ? "Доступ запрещён" : "Ответа нет");
+        return;
+    }
+    const notification = new Notification("Проверка уведомления", { body: "Нажмите, чтобы вернуться на страницу." });
+    notification.onshow = () => say("notice", "Показано");
+    notification.onclick = () => say("notice", "Нажато");
+    notification.onclose = () => { byId("notice").textContent += ", закрыто"; };
+    notification.onerror = () => say("notice", "Показать не удалось");
+};
+
+const movie = byId("movie"), sources = ["test.mp4", "/media/test.mp4"];
+movie.onerror = () => {
+    if (sources.length)
+        movie.src = sources.shift();
+    else
+        say("tracks", "Положите рядом со страницей видео test.mp4");
+};
+const captions = movie.addTextTrack("captions", "Русские", "ru");
+for (let second = 0; second < 60; second += 2)
+    captions.addCue(new VTTCue(second, second + 2, `Субтитр <b>${second / 2 + 1}</b>, секунда ${second}`));
+captions.mode = "showing";
+byId("captions").onclick = event => {
+    captions.mode = captions.mode === "showing" ? "disabled" : "showing";
+    event.target.textContent = `Субтитры: ${captions.mode === "showing" ? "включены" : "выключены"}`;
+};
+movie.onloadedmetadata = () => say("tracks", `Дорожек видео: ${movie.videoTracks?.length ?? "нет данных"}, звука: ${movie.audioTracks?.length ?? "нет данных"}`);
+movie.src = sources.shift();
+</script>

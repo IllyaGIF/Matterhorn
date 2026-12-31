@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Датчики Generic Sensor</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js?feature=bidi"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+const permit = state => Promise.all(["accelerometer", "gyroscope", "magnetometer"].map(
+    name => test_driver.bidi.permissions.set_permission({ descriptor: { name }, state })));
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const next = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const start = (t, sensor) => {
+    t.add_cleanup(() => sensor.stop());
+    const activated = next(sensor, "activate");
+    sensor.start();
+    return activated;
+};
+const connect = async (t, type) => {
+    await test_driver.create_virtual_sensor(type);
+    t.add_cleanup(() => test_driver.remove_virtual_sensor(type));
+};
+const rate = async type => (await test_driver.get_virtual_sensor_information(type)).requestedSamplingFrequency;
+
+promise_test(async t => {
+    await permit("prompt");
+    await connect(t, "accelerometer");
+    await test_driver.update_virtual_sensor("accelerometer", { x: 1, y: 2, z: 3 });
+    const sensor = new Accelerometer();
+    t.add_cleanup(() => sensor.stop());
+    sensor.start();
+    await pause(100);
+    assert_false(sensor.activated, "без ответа датчик молчит");
+    const reading = next(sensor, "reading");
+    drive("answer granted");
+    await reading;
+    assert_array_equals([sensor.x, sensor.y, sensor.z, sensor.activated, sensor.hasReading], [1, 2, 3, true, true]);
+    const gyroscope = new Gyroscope();
+    t.add_cleanup(() => gyroscope.stop());
+    const failure = next(gyroscope, "error");
+    gyroscope.start();
+    assert_equals((await failure).error.name, "NotReadableError", "гироскопа нет, вопрос второй раз не задаётся");
+}, "start спрашивает разрешение один раз");
+
+promise_test(async t => {
+    await permit("denied");
+    const sensor = new Magnetometer();
+    const failure = next(sensor, "error");
+    sensor.start();
+    const event = await failure;
+    assert_true(event instanceof SensorErrorEvent);
+    assert_equals(event.error.name, "NotAllowedError");
+    assert_equals(sensor.x, null);
+}, "Отказ даёт NotAllowedError");
+
+promise_test(async t => {
+    await permit("granted");
+    await connect(t, "gravity");
+    const slow = new GravitySensor({ frequency: 5 });
+    const fast = new GravitySensor({ frequency: 30 });
+    await Promise.all([start(t, slow), start(t, fast)]);
+    assert_equals(await rate("gravity"), 30);
+    fast.stop();
+    await pause(50);
+    assert_equals(await rate("gravity"), 5);
+    slow.stop();
+    await pause(50);
+    assert_equals(await rate("gravity"), 0);
+}, "Частота берётся по самому быстрому, без слушателей датчик выключен");
+
+promise_test(async t => {
+    await permit("granted");
+    await connect(t, "gyroscope");
+    const sensor = new Gyroscope({ frequency: 10 });
+    let count = 0;
+    sensor.onreading = () => ++count;
+    await start(t, sensor);
+    const started = performance.now();
+    for (let index = 0; index < 60; ++index) {
+        drive(`sensor update gyroscope ${index} 0 0`);
+        await pause(10);
+    }
+    const expected = (performance.now() - started) / 100;
+    assert_greater_than(count, expected / 2);
+    assert_less_than_equal(count, expected + 1);
+}, "События приходят не чаще заказанного");
+
+promise_test(async t => {
+    await permit("granted");
+    await connect(t, "relative-orientation");
+    const device = new RelativeOrientationSensor();
+    const turned = new RelativeOrientationSensor({ referenceFrame: "screen" });
+    await Promise.all([start(t, device), start(t, turned)]);
+    const readings = Promise.all([next(device, "reading"), next(turned, "reading")]);
+    await test_driver.update_virtual_sensor("relative-orientation", { alpha: 90, beta: 0, gamma: 0 });
+    await readings;
+    t.add_cleanup(() => test_driver.bidi.emulation.set_screen_orientation_override({ screenOrientation: null }));
+    const changed = next(screen.orientation, "change");
+    await test_driver.bidi.emulation.set_screen_orientation_override({ screenOrientation: { natural: "portrait", type: "landscape-primary" } });
+    await changed;
+    assert_array_approx_equals(device.quaternion, [0, 0, Math.SQRT1_2, Math.SQRT1_2], 1e-6);
+    assert_array_approx_equals(turned.quaternion, [0, 0, 0, 1], 1e-6);
+    const matrix = new Float32Array(16);
+    turned.populateMatrix(matrix);
+    assert_array_approx_equals(matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 1e-6);
+}, "referenceFrame screen учитывает поворот экрана");
+
+test(() => {
+    assert_false("AmbientLightSensor" in window);
+    assert_throws_js(TypeError, () => new Sensor());
+}, "Датчика света нет");
+</script>

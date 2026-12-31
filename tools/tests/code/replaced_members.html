@@ -1,0 +1,225 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The browser does not use members that a page replaced</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const place = (t, markup) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    t.add_cleanup(() => holder.remove());
+    return holder;
+};
+const watch = (element, names, calls) => {
+    for (const name of names) {
+        let owner = element;
+        while (!Object.hasOwn(owner, name))
+            owner = Object.getPrototypeOf(owner);
+        const native = Object.getOwnPropertyDescriptor(owner, name);
+        Object.defineProperty(element, name, native.set ? {
+            configurable: true,
+            get() { return native.get.call(this); },
+            set(value) { calls.push(name); native.set.call(this, value); },
+        } : { configurable: true, value() { calls.push(name); } });
+    }
+};
+const spoil = (prototype, names) => {
+    const natives = names.map(name => [name, Object.getOwnPropertyDescriptor(prototype, name)]);
+    for (const name of names)
+        Object.defineProperty(prototype, name, { configurable: true, get() { throw new Error(`page ${name}`); }, set() { throw new Error(`page ${name}`); } });
+    return () => natives.forEach(([name, native]) => Object.defineProperty(prototype, name, native));
+};
+
+test(t => {
+    const field = place(t, "<input type=number value=1>").firstChild, calls = [];
+    watch(field, ["value"], calls);
+    field.stepUp(2);
+    field.stepDown();
+    assert_equals(field.value, "2");
+    field.valueAsNumber = 7;
+    assert_array_equals(calls, []);
+    assert_equals(field.value, "7");
+}, "stepUp, stepDown and valueAsNumber");
+
+test(t => {
+    const field = place(t, "<input type=date>").firstChild, calls = [];
+    watch(field, ["value"], calls);
+    field.valueAsDate = new Date(Date.UTC(2020, 1, 3));
+    assert_array_equals(calls, []);
+    assert_equals(field.value, "2020-02-03");
+}, "valueAsDate");
+
+test(t => {
+    const form = place(t, "<form><input value=a><input type=checkbox checked><input type=file><textarea>b</textarea><select><option>1<option selected>2</select><output>c</output></form>").firstChild;
+    const [field, box, file, area, select, output] = form.elements, calls = [];
+    field.value = area.value = output.value = "changed";
+    box.checked = false;
+    select.selectedIndex = 0;
+    watch(field, ["value"], calls);
+    watch(box, ["checked"], calls);
+    watch(file, ["value"], calls);
+    watch(area, ["value"], calls);
+    watch(select, ["value", "selectedIndex"], calls);
+    watch(output, ["value", "textContent"], calls);
+    form.reset();
+    assert_array_equals(calls, []);
+    assert_equals(field.value + area.value + select.value + output.value, "ab2c");
+    assert_true(box.checked);
+}, "Reset of a form");
+
+test(t => {
+    const form = place(t, "<form><input type=radio name=a value=1 checked><input type=radio name=a value=2></form>").firstChild;
+    const [first, second] = form.elements, calls = [];
+    for (const radio of [first, second])
+        watch(radio, ["checked"], calls);
+    second.click();
+    assert_true(second.checked);
+    form.elements.a.value = "1";
+    assert_true(first.checked);
+    assert_false(second.checked);
+    second.click();
+    first.addEventListener("click", event => event.preventDefault());
+    first.click();
+    assert_true(second.checked);
+    assert_array_equals(calls, []);
+}, "Radio buttons");
+
+test(t => {
+    const holder = place(t, "<details name=g open><summary>a</summary></details><details name=g><summary>b</summary></details>");
+    const [first, second] = holder.children, calls = [];
+    for (const details of [first, second])
+        watch(details, ["open"], calls);
+    second.firstChild.click();
+    assert_true(second.open);
+    assert_false(first.open);
+    assert_array_equals(calls, []);
+}, "Details");
+
+test(t => {
+    const holder = place(t, "<label for=target><span>x</span></label><input id=target type=checkbox>"), box = holder.lastChild, calls = [];
+    watch(box, ["focus", "click", "contains"], calls);
+    holder.querySelector("span").click();
+    assert_true(box.checked);
+    assert_array_equals(calls, []);
+}, "A label and its control");
+
+test(t => {
+    const holder = place(t, "<div></div><input value=abc>"), host = holder.firstChild, field = holder.lastChild, seen = [];
+    host.attachShadow({ mode: "open" }).innerHTML = "<button>x</button>";
+    const button = host.shadowRoot.firstChild, click = HTMLElement.prototype.click;
+    const start = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "selectionStart").get;
+    const active = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get;
+    holder.addEventListener("click", event => seen.push(event.target));
+    button.focus();
+    const restore = [spoil(Node.prototype, ["getRootNode", "isConnected"]), spoil(HTMLInputElement.prototype, ["type"]), spoil(Element.prototype, ["localName"])];
+    try {
+        click.call(button);
+        seen.push(active.call(document), start.call(field));
+    } catch (error) {
+        seen.push(error.message);
+    } finally {
+        restore.forEach(call => call());
+    }
+    assert_array_equals(seen, [host, host, field.selectionStart]);
+}, "Shadow trees and the selection of a field");
+
+test(t => {
+    const target = place(t, "<div></div>").firstChild, calls = [];
+    let count = 0;
+    watch(target, ["removeEventListener"], calls);
+    target.addEventListener("probe", () => ++count, { once: true });
+    target.dispatchEvent(new Event("probe"));
+    target.dispatchEvent(new Event("probe"));
+    assert_equals(count, 1);
+    assert_array_equals(calls, []);
+}, "A listener that is called once");
+
+test(t => {
+    const box = place(t, "<input type=checkbox checked>").firstChild;
+    box.addEventListener("click", event => {
+        box.type = "radio";
+        event.preventDefault();
+    });
+    box.click();
+    assert_false(box.checked);
+}, "A checked checkbox that becomes a radio button during a cancelled click");
+
+test(t => {
+    const holder = place(t, "<button>before</button><dialog><button>x</button></dialog>"), [button, dialog] = holder.children, calls = [];
+    button.focus();
+    watch(button, ["focus", "blur"], calls);
+    watch(dialog.firstChild, ["focus", "blur"], calls);
+    dialog.showModal();
+    assert_equals(document.activeElement, dialog.firstChild);
+    dialog.close();
+    assert_equals(document.activeElement, button);
+    assert_array_equals(calls, []);
+}, "A dialog moves the focus");
+
+test(t => {
+    const holder = place(t, "<button>before</button><div popover><button autofocus>x</button></div>"), [button, popover] = holder.children, calls = [];
+    button.focus();
+    watch(button, ["focus"], calls);
+    watch(popover.firstChild, ["focus"], calls);
+    popover.showPopover();
+    assert_equals(document.activeElement, popover.firstChild);
+    popover.hidePopover();
+    assert_equals(document.activeElement, button);
+    assert_array_equals(calls, []);
+}, "A popover moves the focus");
+
+test(t => {
+    const names = ["elements", "isConnected", "ownerDocument", "localName", "getRootNode", "querySelectorAll", "closest", "contains", "matches", "parentElement", "dispatchEvent", "id"];
+    const holder = place(t, `<form>${names.map(name => `<input name=${name}>`).join("")}<input type=radio name=r checked><input type=radio name=r><button>x</button></form>`), form = holder.firstChild, order = [];
+    form.addEventListener("submit", event => {
+        order.push("submit");
+        event.preventDefault();
+    });
+    form.addEventListener("reset", () => order.push("reset"));
+    holder.querySelector("button").click();
+    HTMLFormElement.prototype.requestSubmit.call(form);
+    HTMLFormElement.prototype.reset.call(form);
+    const radios = holder.querySelectorAll("[type=radio]");
+    radios[1].click();
+    assert_true(radios[1].checked);
+    assert_false(radios[0].checked);
+    assert_equals(new FormData(form).get("elements"), "");
+    assert_array_equals(order, ["submit", "submit", "reset"]);
+}, "Fields named like members of the form");
+
+test(t => {
+    const form = place(t, "<form><input name=a required><input type=radio name=r checked><input type=radio name=r><input type=checkbox><button>x</button></form>").firstChild;
+    const [field, , radio, box, button] = form.elements, errors = [];
+    const click = HTMLElement.prototype.click;
+    const failed = event => {
+        errors.push(event.message);
+        event.preventDefault();
+    };
+    let invalid = 0;
+    field.addEventListener("invalid", () => ++invalid);
+    window.addEventListener("error", failed);
+    const restore = [
+        spoil(HTMLInputElement.prototype, ["checked", "type", "form", "name", "value", "indeterminate"]),
+        spoil(HTMLElement.prototype, ["focus", "blur"]),
+        spoil(Element.prototype, ["closest", "matches", "getClientRects", "localName", "getAttribute", "hasAttribute"]),
+        spoil(Node.prototype, ["isConnected", "contains", "getRootNode", "parentElement"]),
+        spoil(EventTarget.prototype, ["dispatchEvent"]),
+    ];
+    try {
+        for (const target of [radio, box, button])
+            click.call(target);
+    } catch (error) {
+        errors.push(error.message);
+    } finally {
+        restore.forEach(call => call());
+        window.removeEventListener("error", failed);
+    }
+    assert_array_equals(errors, []);
+    assert_true(radio.checked);
+    assert_true(box.checked);
+    assert_equals(invalid, 1);
+    assert_equals(document.activeElement, field);
+}, "Members replaced on the prototypes");
+</script>

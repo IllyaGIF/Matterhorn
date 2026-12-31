@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windows that change their documents and the listeners they leave</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const later = (t, time = 100) => new Promise(resolve => t.step_timeout(resolve, time));
+const outcome = action => { try { return String(action()); } catch (error) { return error.name; } };
+const open = async (t, address = "support/blank.html") => {
+    const frame = document.createElement("iframe");
+    await go(t, frame, () => { frame.src = address; document.body.append(frame); });
+    t.add_cleanup(() => frame.remove());
+    return frame;
+};
+const go = async (t, frame, action) => {
+    const loaded = new Promise(resolve => { frame.onload = resolve; });
+    action();
+    await loaded;
+    await later(t, 20);
+};
+const calls = [];
+window.note = name => calls.push(name);
+const taken = () => calls.splice(0).join();
+const listen = (target, inner) => {
+    target.addEventListener("x", inner.eval("() => parent.note('function')"));
+    target.addEventListener("x", inner.eval("({ handleEvent() { parent.note('object'); } })"));
+    target.onclick = inner.eval("() => parent.note('handler')");
+};
+const send = target => { target.dispatchEvent(new Event("x")); target.dispatchEvent(new Event("click")); return taken(); };
+
+promise_test(async t => {
+    const frame = await open(t), inner = frame.contentWindow, target = document.createElement("div");
+    listen(target, inner);
+    assert_equals(send(target), "function,object,handler");
+    await go(t, frame, () => { inner.location.href = "blank.html?next"; });
+    assert_equals(frame.contentWindow, inner);
+    assert_equals(send(target), "", "left");
+    listen(target, inner);
+    assert_equals(send(target), "function,object,handler", "the next document");
+    await go(t, frame, () => history.back());
+    assert_equals(frame.contentWindow, inner);
+    assert_equals(send(target), "", "after going back");
+}, "Functions of a document that its window left are not called");
+
+promise_test(async t => {
+    const frame = await open(t), inner = frame.contentWindow;
+    inner.addEventListener("x", () => note("window"));
+    inner.document.addEventListener("x", () => note("document"));
+    const former = inner.document;
+    const both = () => { inner.dispatchEvent(new Event("x")); inner.document.dispatchEvent(new Event("x")); return taken(); };
+    assert_equals(both(), "window,document");
+    await go(t, frame, () => { inner.location.href = "blank.html?next"; });
+    assert_not_equals(inner.document, former);
+    assert_equals(both(), "");
+    inner.addEventListener("x", () => note("again"));
+    assert_equals(both(), "again");
+    await go(t, frame, () => inner.location.reload());
+    assert_equals(both(), "", "reloaded");
+}, "The next document of a window starts without listeners");
+
+promise_test(async t => {
+    const frame = await open(t), inner = frame.contentWindow, target = new EventTarget();
+    inner.document.open();
+    inner.document.write("<p>written</p>");
+    inner.document.close();
+    listen(target, inner);
+    assert_equals(send(target), "function,object", "document.open");
+}, "A window that keeps its document stays active");
+
+promise_test(async t => {
+    const opened = window.open("support/blank.html?opened"), target = document.createElement("div");
+    t.add_cleanup(() => opened.close());
+    for (let turn = 0; turn < 100 && !outcome(() => opened.location.href).endsWith("?opened"); ++turn)
+        await later(t, 20);
+    await later(t);
+    opened.note = note;
+    target.addEventListener("x", opened.eval("() => note('function')"));
+    assert_equals(send(target), "function");
+    opened.close();
+    await later(t, 300);
+    assert_equals(opened.closed, true);
+    assert_equals(send(target), "", "closed");
+}, "Functions of a closed window are not called");
+
+promise_test(async t => {
+    const frame = await open(t), inner = frame.contentWindow, target = new EventTarget();
+    target.addEventListener("x", new Proxy(() => note("own proxy"), {}));
+    target.addEventListener("x", { get handleEvent() { note("read"); return () => note("own object"); } });
+    target.addEventListener("x", (() => note("bound")).bind(null));
+    target.addEventListener("x", inner.eval("new Proxy(() => parent.note('its proxy'), {})"));
+    target.addEventListener("x", inner.eval("(() => parent.note('its bound')).bind(null)"));
+    assert_equals(send(target), "own proxy,read,own object,bound,its proxy,its bound");
+    frame.remove();
+    const left = send(target);
+    assert_true(left.startsWith("own proxy,read,own object,bound"), left);
+    assert_false(left.includes("its bound"), left);
+}, "Proxies and bound functions after a frame is gone");
+
+promise_test(async t => {
+    const frame = await open(t), inner = frame.contentWindow, target = new EventTarget();
+    target.addEventListener("x", inner.eval("() => { parent.note('first'); parent.leave(); }"));
+    target.addEventListener("x", inner.eval("() => parent.note('second')"));
+    target.addEventListener("x", () => note("own"));
+    window.leave = () => frame.remove();
+    assert_equals(send(target), "first,own");
+}, "A window that leaves in the middle of an event");
+</script>

@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Elements read through proxies and Reflect</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+const repeat = check => {
+    for (let round = 0; round < 40; ++round)
+        check();
+};
+const forwarding = target => new Proxy(target, { get: (object, key, receiver) => Reflect.get(object, key, receiver) });
+const answering = (target, value) => new Proxy(target, { get: () => value });
+const keys = ["0", "1", "2", "3", "7", "01", "-1", "1.5", "9999999", "10000000", "4294967294", "4294967295", "length"];
+
+const targets = {
+    "small integers": () => [1, 2, 3],
+    "small integers with a hole": () => [1, , 3],
+    "doubles": () => [0.5, -0, NaN, Infinity],
+    "doubles with a hole": () => [0.5, , 2.5],
+    "objects": () => [{}, "text", null, undefined],
+    "nothing": () => [],
+    "a shortened array": () => { const array = [1, 2, 3, 4]; array.length = 1; return array; },
+    "a sparse array": () => { const array = [1]; array[5000] = 2; return array; },
+    "a sealed array": () => Object.seal([1, 2.5, 3]),
+    "a frozen array": () => Object.freeze([1, 2, 3]),
+    "a plain object": () => ({ 0: "zero", 2: "two", "-1": "minus", "01": "padded" }),
+    "arguments": () => (function(first) { first = "changed"; return arguments; })("initial", 2),
+    "a string object": () => Object("abc"),
+    "a typed array": () => new Float32Array([1, 2.5]),
+    "an array with an accessor": () => Object.defineProperty([1, 2, 3], 1, { get() { return this.length; }, configurable: true }),
+    "a class instance": () => new (class extends Array { get 1() { return "inherited"; } })(1),
+};
+for (const [name, create] of Object.entries(targets)) {
+    test(() => {
+        const target = create();
+        const expected = keys.map(key => key in target ? target[key] : undefined);
+        const proxy = new Proxy(target, {}), traps = forwarding(target);
+        repeat(() => {
+            keys.forEach((key, index) => {
+                assert_equals(Reflect.get(target, key), expected[index], `Reflect.get ${key}`);
+                assert_equals(Reflect.get(target, key, target), expected[index], `Reflect.get with a receiver ${key}`);
+                if (!ArrayBuffer.isView(target)) {
+                    assert_equals(proxy[key], expected[index], `proxy ${key}`);
+                    assert_equals(traps[key], expected[index], `trap ${key}`);
+                }
+            });
+        });
+        const list = ArrayBuffer.isView(target) ? target : traps;
+        assert_array_equals(Array.prototype.map.call(list, value => value), Array.prototype.map.call(target, value => value));
+        assert_array_equals(Array.prototype.filter.call(list, () => true), Array.prototype.filter.call(target, () => true));
+    }, `Reading ${name}`);
+}
+
+test(() => {
+    const ancestor = { 1: "ancestor", get 2() { return this; } };
+    const target = Object.setPrototypeOf([0, , , 3], ancestor);
+    const proxy = forwarding(target), receiver = {};
+    repeat(() => {
+        assert_equals(proxy[1], "ancestor");
+        assert_true(proxy[2] === proxy);
+        assert_equals(Reflect.get(target, "2", receiver), receiver);
+        assert_true(Reflect.get(target, 2) === target);
+        assert_equals(Reflect.get([, 1], "0", receiver), undefined);
+    });
+    const seen = [];
+    const outer = Object.setPrototypeOf([, 1], new Proxy({}, { get: (object, key, from) => { seen.push(key, from); return "outer"; } }));
+    assert_equals(Reflect.get(outer, 0), "outer");
+    assert_equals(Reflect.get(outer, "0", receiver), "outer");
+    assert_true(seen.length === 4 && seen[0] === "0" && seen[1] === outer && seen[2] === "0" && seen[3] === receiver);
+}, "Holes continue to the prototype with the original receiver");
+
+test(() => {
+    repeat(() => {
+        for (const target of [[1, 2], [0.5, 1.5], [{}, {}], [, 2], [], { 0: 1 }, Object.seal([1, 2]), Object.preventExtensions([1])])
+            assert_equals(answering(target, "other")[0], "other");
+        for (const key of [0, "0"]) {
+            assert_throws_js(TypeError, () => answering(Object.freeze([1, 2]), "other")[key]);
+            assert_equals(answering(Object.freeze([1, 2]), 1)[key], 1);
+            assert_throws_js(TypeError, () => answering(Object.freeze({ 0: 1 }), "other")[key]);
+            assert_throws_js(TypeError, () => answering(Object.defineProperty([1, 2], 0, { writable: false, configurable: false }), 3)[key]);
+            assert_throws_js(TypeError, () => answering(Object.defineProperty([], 0, { set() {}, configurable: false }), 3)[key]);
+            assert_throws_js(TypeError, () => answering(Object("a"), "b")[key]);
+            assert_equals(answering(Object.defineProperty([], 0, { get() {}, configurable: false }), 3)[key], 3);
+        }
+    });
+}, "A trap cannot hide the value of a fixed element");
+
+test(() => {
+    repeat(() => {
+        const target = [1, 2, 3];
+        const freezing = new Proxy(target, { get(object, key) { Object.freeze(object); return "other"; } });
+        assert_throws_js(TypeError, () => freezing[0]);
+        const setting = new Proxy(Object.freeze([1]), { set: () => true });
+        assert_throws_js(TypeError, () => { "use strict"; setting[0] = 2; });
+        const accepting = new Proxy([1], { set: () => true });
+        accepting[0] = 2;
+        assert_equals(accepting[0], 1);
+    });
+}, "The target is examined after the trap has run");
+
+test(() => {
+    const target = [1, , 3], calls = [];
+    const proxy = new Proxy(target, {
+        has(object, key) { calls.push("has " + key); return Reflect.has(object, key); },
+        get(object, key, receiver) { calls.push("get " + String(key)); return Reflect.get(object, key, receiver); },
+    });
+    assert_array_equals(proxy.filter(() => true), [1, 3]);
+    assert_array_equals(calls, ["get filter", "get length", "get constructor", "has 0", "get 0", "has 1", "has 2", "get 2"]);
+}, "Traps run in order with text keys");
+</script>

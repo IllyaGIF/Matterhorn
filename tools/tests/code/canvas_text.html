@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Text of a canvas drawn and measured again</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const members = ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent", "actualBoundingBoxDescent",
+    "fontBoundingBoxAscent", "fontBoundingBoxDescent"];
+const measures = metrics => members.map(name => metrics[name]);
+const make = (font = "20px sans-serif") => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 60;
+    const context = canvas.getContext("2d");
+    context.font = font;
+    return context;
+};
+const pixels = context => Array.from(context.getImageData(0, 0, 200, 60).data).join();
+const blank = pixels(make());
+const paint = (context, prepare = () => {}, text = "Sample 12") => {
+    context.clearRect(0, 0, 200, 60);
+    context.save();
+    prepare(context);
+    context.fillText(text, 60, 30);
+    context.restore();
+    return pixels(context);
+};
+
+test(() => {
+    const context = make();
+    for (const text of ["Sample", "", " ", "12:30", "\u0436\u0443\u043a", "a\nb", "x".repeat(300)]) {
+        const first = measures(context.measureText(text));
+        assert_array_equals(measures(context.measureText(text)), first, text);
+        context.fillText(text, 10, 30);
+        assert_array_equals(measures(context.measureText(text)), first, text);
+        assert_array_equals(measures(make().measureText(text)), first, text);
+    }
+}, "Measuring the same text again");
+
+test(() => {
+    const context = make();
+    const small = context.measureText("mmmm").width;
+    assert_greater_than(small, context.measureText("ii").width);
+    context.font = "40px sans-serif";
+    assert_approx_equals(context.measureText("mmmm").width, small * 2, 2);
+    context.font = "20px sans-serif";
+    assert_equals(context.measureText("mmmm").width, small);
+    context.font = "bold 20px sans-serif";
+    assert_not_equals(context.measureText("mmmm").width, small);
+}, "Fonts and texts are told apart");
+
+test(() => {
+    const context = make();
+    const first = paint(context);
+    assert_not_equals(first, blank);
+    assert_equals(paint(context), first);
+    assert_equals(paint(make()), first);
+    context.measureText("Unseen");
+    assert_not_equals(paint(context, undefined, "Unseen"), blank);
+}, "Drawing the same text again");
+
+test(() => {
+    const context = make();
+    const plain = paint(context);
+    const changes = [context => { context.fillStyle = "red"; }, context => { context.globalAlpha = 0.5; }, context => { context.textAlign = "center"; },
+        context => { context.textBaseline = "top"; }, context => { context.translate(10, 5); }, context => { context.scale(2, 1); }];
+    for (const change of changes) {
+        const changed = paint(context, change);
+        assert_not_equals(changed, plain, String(change));
+        assert_equals(paint(make(), change), changed, String(change));
+        assert_equals(paint(context), plain, String(change));
+    }
+}, "Styles, alignment and transforms of repeated text");
+
+test(() => {
+    const context = make();
+    context.strokeText("Sample 12", 60, 30);
+    const thin = pixels(context);
+    const filled = paint(context);
+    assert_not_equals(filled, thin);
+    context.clearRect(0, 0, 200, 60);
+    context.lineWidth = 4;
+    context.strokeText("Sample 12", 60, 30);
+    assert_not_equals(pixels(context), thin);
+    assert_equals(paint(context), filled);
+}, "Strokes do not replace fills");
+
+test(() => {
+    const context = make();
+    document.body.append(context.canvas);
+    const left = measures(context.measureText("Sample"));
+    context.canvas.dir = "rtl";
+    const right = measures(context.measureText("Sample"));
+    assert_not_equals(right[1], left[1]);
+    context.direction = "ltr";
+    assert_array_equals(measures(context.measureText("Sample")), left);
+    context.direction = "rtl";
+    assert_array_equals(measures(context.measureText("Sample")), right);
+    context.direction = "inherit";
+    context.canvas.dir = "ltr";
+    assert_array_equals(measures(context.measureText("Sample")), left);
+    context.canvas.remove();
+}, "The direction of the canvas element");
+
+promise_test(async () => {
+    const context = make("20px Later, sans-serif");
+    document.body.append(context.canvas);
+    const before = context.measureText("mmmiii").width;
+    assert_equals(context.measureText("mmmiii").width, before);
+    const face = new FontFace("Later", "url(/fonts/Ahem.ttf)");
+    document.fonts.add(face);
+    await face.load();
+    assert_approx_equals(context.measureText("mmmiii").width, 120, 0.01);
+    assert_approx_equals(context.measureText("mmmiii").width, 120, 0.01);
+    document.fonts.delete(face);
+    assert_equals(context.measureText("mmmiii").width, before);
+    context.canvas.remove();
+}, "Fonts loaded and removed later");
+
+test(() => {
+    const context = make();
+    let conversions = 0;
+    const { width } = context.measureText({ toString() { ++conversions; return "Sample"; } });
+    assert_equals(conversions, 1);
+    assert_equals(width, context.measureText("Sample").width);
+    for (let index = 0; index < 700; ++index)
+        context.fillText(`Label ${index}`, 0, 20);
+    assert_equals(context.measureText("Sample").width, width);
+}, "Conversions and many different texts");
+</script>

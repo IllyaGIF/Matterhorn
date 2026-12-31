@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lengths between two layout units</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0; }
+#row { display: flex; flex-wrap: wrap; box-sizing: border-box; }
+#row > div { width: 25%; height: 10px; }
+</style>
+<body>
+<div id="host"></div>
+<div id="row"><div></div><div></div><div></div><div></div></div>
+<script>
+const host = document.getElementById("host"), row = document.getElementById("row");
+const build = (style, content = "") => {
+    host.innerHTML = `<div style="${style}">${content}</div>`;
+    return host.firstChild;
+};
+const width = element => element.getBoundingClientRect().width;
+
+for (const [length, expected] of [["3.76px", 3.75], ["33.34px", 33.328125], ["0.01px", 0], ["calc(3px + .76px)", 3.75]])
+    test(() => assert_equals(width(build(`width:${length}`)), expected), `width: ${length}`);
+test(() => assert_equals(build("margin-left:-3.76px").getBoundingClientRect().left, -3.75), "A negative margin drops the remainder towards zero");
+test(() => assert_equals(width(build("width:744.46875px", '<div style="width:25%"></div>').firstChild), 186.109375), "A percentage drops the remainder");
+test(() => {
+    const grid = build("width:100px;display:grid;grid-template-columns:3.76px 33.333% calc(10% + .01px) 1fr", "<i></i><i></i><i></i><i></i>");
+    assert_array_equals([...grid.children].map(width), [3.75, 33.328125, 10, 52.921875]);
+}, "Grid tracks drop the remainder");
+test(() => {
+    for (const padding of [3.7, 3.75, 3.76, 3]) {
+        for (const size of [700, 750, 751, 752]) {
+            row.style.padding = padding + "px";
+            row.style.width = size + "px";
+            assert_equals(new Set([...row.children].map(child => child.offsetTop)).size, 1, `${size} px with ${padding} px of padding`);
+        }
+    }
+}, "Four quarters fit into one line");
+
+test(() => {
+    const parent = build("width:700px", "<div></div>"), child = parent.firstChild;
+    for (const parts of [3, 6, 7, 9, 11, 12]) {
+        parent.style.width = parts * 100 + "px";
+        child.style.width = 100 / parts + "%";
+        assert_equals(width(child), 100, `${parts} parts from a script`);
+        child.style.height = "1px";
+        assert_equals(width(child), 100, `${parts} parts after another change`);
+        child.style.width = `calc(100% / ${parts})`;
+        assert_equals(width(child), 100, `${parts} parts from calc()`);
+    }
+}, "Shares set by a script keep whole pixels");
+</script>

@@ -1,0 +1,19 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /System/Library/Frameworks/CoreVideo.framework/CoreVideo
+current-version: 1
+compatibility-version: 1
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    symbols:         [ _CVBufferGetAttachment, _CVPixelBufferGetBaseAddress,
+                       _CVPixelBufferGetBaseAddressOfPlane, _CVPixelBufferGetBytesPerRow,
+                       _CVPixelBufferGetBytesPerRowOfPlane, _CVPixelBufferGetPlaneCount,
+                       _CVPixelBufferGetHeight, _CVPixelBufferGetPixelFormatType,
+                       _CVPixelBufferGetWidth, _CVPixelBufferLockBaseAddress,
+                       _CVPixelBufferRelease, _CVPixelBufferUnlockBaseAddress,
+                       _kCVImageBufferYCbCrMatrixKey, _kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                       _kCVPixelBufferPixelFormatTypeKey ]
+...

@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Names, pseudo-elements and scripts in parsed fragments</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+#target { color: rgb(255, 0, 0); }
+#target::before { content: "x"; }
+</style>
+<div id="target">text</div>
+<div id="plain" style="color: rgb(0, 0, 255); border: 3px solid">text</div>
+<script>
+const target = document.getElementById("target");
+const plain = document.getElementById("plain");
+test(() => {
+    const style = getComputedStyle(target);
+    for (const name of ["color", "width", "gap", "gridGap", "background-color", "webkitTransform", "cssFloat", "0"])
+        assert_true(name in style, name);
+    for (const name of ["foo", "then", "toJSON", "99999"]) {
+        assert_false(name in style, name);
+        assert_equals(style[name], undefined, name);
+    }
+    assert_equals(style.color, "rgb(255, 0, 0)");
+}, "Only known properties exist in a computed style");
+test(() => {
+    for (const pseudo of ["::foo", "::before(test)", "::highlight"]) {
+        const style = getComputedStyle(target, pseudo);
+        assert_equals(style.length, 0, pseudo);
+        assert_equals(style.color, "", pseudo);
+    }
+    assert_equals(getComputedStyle(document.createElement("p")).length, 0);
+    assert_equals(getComputedStyle(target, "before").color, "rgb(255, 0, 0)");
+}, "An unknown pseudo-element and a detached element have no computed style");
+test(() => {
+    const style = getComputedStyle(plain, "::before");
+    assert_greater_than(style.length, 300);
+    assert_equals(style.color, "rgb(0, 0, 255)");
+    assert_equals(style.display, "inline");
+    assert_equals(style.borderTopWidth, "0px");
+}, "A pseudo-element without rules inherits from its element");
+test(() => {
+    const style = getComputedStyle(target);
+    assert_throws_dom("NoModificationAllowedError", () => { style.color = "blue"; });
+    assert_throws_dom("NoModificationAllowedError", () => { style.cssText = "color: blue"; });
+    assert_equals(style.color, "rgb(255, 0, 0)");
+}, "A computed style is read-only");
+test(() => {
+    window.ran = 0;
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const fragment = range.createContextualFragment("<b>x</b><script>++window.ran<\/script>");
+    assert_equals(window.ran, 0);
+    target.append(fragment);
+    assert_equals(window.ran, 1);
+    target.insertAdjacentHTML("beforeend", "<script>++window.ran<\/script>");
+    assert_equals(window.ran, 1);
+}, "Scripts of a contextual fragment run when they are inserted");
+test(() => {
+    for (const name of ["html", "div", "table", "template", "body"]) {
+        const element = document.createElementNS("urn:unknown", name);
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        element.append(range.createContextualFragment("<b>x"), element.cloneNode(true));
+        assert_equals(element.textContent, "x");
+    }
+}, "Known tag names in an unknown namespace can be parsed into and copied");
+</script>

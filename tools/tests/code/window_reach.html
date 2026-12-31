@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>What another site can change through a window it holds</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="support/window_reach.js"></script>
+<body>
+<script>
+let serial = 0;
+for (const type of ["focus", "blur", "message", "error"])
+    addEventListener(type, function () { inspectStack(); });
+const message = accept => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (accept(event)) {
+        removeEventListener("message", listen);
+        resolve(event.data);
+    }
+}));
+const frame = document.createElement("iframe");
+const ready = message(event => event.source === frame.contentWindow && event.data.ready);
+frame.src = otherSite("support/window_reach.html");
+document.body.append(frame);
+const ask = async command => {
+    const id = ++serial, answered = message(event => event.data.id === id);
+    frame.contentWindow.postMessage({ id, command }, "*");
+    return (await answered).answer;
+};
+promise_test(async () => {
+    await ready;
+    const focused = new Promise(resolve => addEventListener("blur", resolve, { once: true }));
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    actOnOther(frame.contentWindow);
+    await focused;
+    field.focus();
+    await ask("act");
+    field.remove();
+    assert_array_equals(await ask("stack"), [], "seen by the frame");
+    assert_array_equals(foreignStack(), [], "seen by the page");
+    assert_true(stackSeen.length > 0);
+}, "A listener called while the other site runs sees nothing of it on the stack");
+promise_test(async () => {
+    await ready;
+    const other = frame.contentWindow;
+    const here = exercise(other), there = await ask("exercise");
+    assert_true(here.startsWith("kept|9|true|kept|true|2|true|true|true|string|string|undefined|true|SecurityError|0|false|"), here);
+    const page = tamper(other);
+    const visitor = await ask("tamper");
+    assert_equals(await ask("exercise"), there, "the frame after the page tampered");
+    assert_equals(caught.length, 0, "calls of the frame seen by the page");
+    assert_equals(exercise(other), here, "the page after the frame tampered");
+    assert_equals(await ask("caught"), 0, "calls of the page seen by the frame");
+}, "Neither the page nor a frame of another site sees or changes what the other does with its windows");
+promise_test(async () => {
+    await ready;
+    const other = frame.contentWindow, own = ownObjects();
+    const open = [];
+    for (const value of reach(exposed(other), own)) {
+        if (value === window || value === other || value === other.location)
+            continue;
+        if (value instanceof Object || Object.isFrozen(value) || value.constructor === undefined || attempt(() => Object.isFrozen(Object.getPrototypeOf(value))))
+            continue;
+        open.push(typeof value === "function" ? `function ${value.name}` : Object.prototype.toString.call(value));
+    }
+    assert_array_equals(open, []);
+}, "Everything behind the functions of a window of another site is ours or cannot change");
+promise_test(async () => {
+    await ready;
+    const other = frame.contentWindow, seen = [];
+    const { concat, map, slice } = Array.prototype;
+    for (const [name, original] of Object.entries({ concat, map, slice }))
+        Array.prototype[name] = function (...values) { seen.push(name); return original.apply(this, values); };
+    let keys;
+    try { keys = Reflect.ownKeys(other); } finally { Object.assign(Array.prototype, { concat, map, slice }); }
+    assert_equals(seen.length, 0);
+    assert_true(keys.includes("postMessage"));
+}, "Listing the keys of a window of another site calls nothing of the page");
+</script>

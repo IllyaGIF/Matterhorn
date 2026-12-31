@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<meta name="viewport" content="width=device-width, minimum-scale=1">
+<title>Swipes over a page that may not scroll</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0 }
+#tall { width: 2000px; height: 3000px }
+</style>
+<body>
+<div id="tall"></div>
+<script>
+const root = document.documentElement, body = document.body;
+const frames = count => new Promise(resolve => {
+    const step = () => count-- ? requestAnimationFrame(step) : resolve();
+    step();
+});
+const swipe = async (x, y, distanceX, distanceY) => {
+    await test_driver_internal.swipe(Array.from({ length: 4 }, (_, step) => [x + distanceX * step / 3, y + distanceY * step / 3]));
+    await new Promise(resolve => setTimeout(resolve, 100));
+};
+const prepare = async (t, rootStyle, bodyStyle) => {
+    root.style.cssText = rootStyle;
+    body.style.cssText = bodyStyle;
+    scrollTo(0, 0);
+    t.add_cleanup(() => {
+        root.style.cssText = body.style.cssText = "";
+        scrollTo(0, 0);
+    });
+    await frames(3);
+};
+for (const [rootStyle, bodyStyle, down, across] of [
+    ["", "", true, true],
+    ["overflow: hidden", "", false, false],
+    ["", "overflow: hidden", false, false],
+    ["overflow: clip", "", false, false],
+    ["", "overflow: clip", false, false],
+    ["overflow: hidden", "overflow: auto", false, false],
+    ["overflow-y: hidden", "", false, true],
+    ["overflow-x: hidden", "", true, false],
+    ["", "overflow-x: hidden", true, false],
+    ["overflow-x: clip", "", true, false],
+    ["overflow-x: hidden; overflow-y: clip", "", false, false],
+    ["overflow: auto", "overflow: hidden", true, false],
+    ["", "overflow: hidden; contain: paint", true, false],
+    ["contain: paint", "overflow: hidden", true, false],
+    ["", "overflow: hidden; display: contents", true, true],
+]) {
+    promise_test(async t => {
+        await prepare(t, rootStyle, bodyStyle);
+        await swipe(400, 400, 0, -200);
+        assert_equals(scrollY > 100, down, `downwards to ${scrollY}`);
+        scrollTo(0, 0);
+        await swipe(400, 200, -200, 0);
+        assert_equals(scrollX > 100, across, `sideways to ${scrollX}`);
+    }, `A swipe with "${rootStyle}" on the root and "${bodyStyle}" on the body`);
+}
+</script>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>.own{fill:purple}</style><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>
+<symbol id="plain" viewBox="0 0 24 24"><path d="M0 0h24v6H0zM0 18h24v6H0z"/></symbol>
+<symbol id="styled" viewBox="0 0 24 24"><rect class="own" width="24" height="24"/></symbol>
+<symbol id="grad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="url(#g)"/></symbol>
+<symbol id="nested" viewBox="0 0 24 24"><use xlink:href="#plain" width="24" height="24"/><circle cx="12" cy="12" r="4" fill="red"/></symbol>
+<symbol id="current" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="4"/></symbol>
+<symbol id="знак" viewBox="0 0 24 24"><rect width="24" height="12" fill="teal"/></symbol>
+<g id="group"><rect width="40" height="20" fill="orange"/></g></svg>

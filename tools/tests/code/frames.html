@@ -1,0 +1,186 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nodes and windows of frames</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const inFrame = action => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    try { return action(frame.contentDocument, frame.contentWindow, frame); } finally { frame.remove(); }
+};
+test(() => inFrame(target => {
+    assert_equals(target.compatMode, "BackCompat");
+    assert_equals(target.childNodes.length, 1);
+}), "A blank frame is an empty document without a doctype");
+test(() => inFrame(target => {
+    const element = document.createElement("div");
+    element.className = "a b";
+    element.innerHTML = "<p title=x>text</p><!--c--><svg viewBox='0 0 1 1'><use xlink:href='#q'/></svg>";
+    const paragraph = element.firstChild;
+    element.kept = 5;
+    assert_equals(target.body.appendChild(element), element);
+    assert_equals(target.body.firstChild, element);
+    assert_equals(element.firstChild, paragraph);
+    assert_equals(paragraph.ownerDocument, target);
+    assert_equals(element.kept, 5);
+    assert_equals(target.querySelector(".b > p[title=x]"), paragraph);
+    assert_equals(element.querySelector("use").getAttributeNS("http://www.w3.org/1999/xlink", "href"), "#q");
+    assert_equals(target.defaultView.getComputedStyle(element).display, "block");
+    assert_equals(getComputedStyle(paragraph).display, "block");
+    document.body.append(element);
+    assert_equals(element.ownerDocument, document);
+    assert_equals(target.body.childNodes.length, 0);
+    assert_equals(element.outerHTML, "<div class=\"a b\"><p title=\"x\">text</p><!--c--><svg viewBox=\"0 0 1 1\"><use xlink:href=\"#q\"></use></svg></div>");
+    element.remove();
+}), "Nodes move between documents and keep their identity");
+test(() => inFrame(target => {
+    const log = [], element = document.createElement("div");
+    element.innerHTML = "<button onclick='parent.pressed = this.localName + event.type'></button>";
+    const button = element.firstChild;
+    button.addEventListener("click", event => log.push("listener", event.target === button));
+    element.addEventListener("click", () => log.push("capture"), true);
+    element.onclick = () => log.push("handler");
+    target.body.append(element);
+    button.click();
+    assert_array_equals(log, ["capture", "listener", true, "handler"]);
+    assert_equals(window.pressed, "buttonclick");
+    log.length = 0;
+    element.onclick = null;
+    button.dispatchEvent(new Event("click", { bubbles: true }));
+    assert_array_equals(log, ["capture", "listener", true]);
+}), "Listeners and handlers move with their nodes");
+test(() => inFrame(target => {
+    const input = document.createElement("input"), box = document.createElement("input"), area = document.createElement("textarea");
+    input.value = "typed";
+    box.type = "checkbox";
+    box.checked = true;
+    area.value = "lines";
+    input.setCustomValidity("bad");
+    const form = document.createElement("form");
+    form.append(input, box, area);
+    target.body.append(form);
+    assert_equals(input.value, "typed");
+    assert_true(box.checked);
+    assert_equals(area.value, "lines");
+    assert_equals(input.validationMessage, "bad");
+    assert_equals(input.form, form);
+}), "Controls keep their state");
+test(() => inFrame(target => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "closed" });
+    root.innerHTML = "<slot></slot><b>x</b>";
+    const bold = root.lastChild;
+    host.append("text");
+    target.body.append(host);
+    assert_equals(bold.getRootNode(), root);
+    assert_equals(root.host, host);
+    assert_equals(root.ownerDocument, target);
+    const template = document.createElement("template");
+    template.innerHTML = "<i>y</i>";
+    const italic = template.content.firstChild;
+    target.body.append(template);
+    assert_equals(template.content.firstChild, italic);
+}), "Shadow trees and template contents move too");
+test(() => inFrame(target => {
+    window.runs = 0;
+    const script = document.createElement("script");
+    script.textContent = "++parent.runs; window.own = 1";
+    target.body.append(script);
+    assert_equals(runs, 1);
+    assert_equals(target.defaultView.own, 1);
+    assert_equals(window.own, undefined);
+    document.body.append(script);
+    assert_equals(runs, 1);
+    script.remove();
+}), "A script runs once and in the window of its document");
+test(() => inFrame(target => {
+    const fragment = document.createDocumentFragment();
+    fragment.append("a", document.createElement("b"));
+    target.body.append(fragment, "c", document.createElement("i"));
+    assert_equals(target.body.innerHTML, "a<b></b>c<i></i>");
+    assert_equals(fragment.childNodes.length, 0);
+    target.body.replaceChild(document.createElement("u"), target.body.firstChild);
+    target.body.lastChild.replaceWith(document.createElement("s"));
+    target.body.insertAdjacentElement("afterbegin", document.createElement("q"));
+    target.body.insertBefore(document.createTextNode("z"), target.body.firstChild);
+    assert_equals(target.body.innerHTML, "z<q></q><u></u><b></b>c<s></s>");
+    const copy = target.importNode(document.querySelector("title"), true);
+    assert_equals(copy.ownerDocument, target);
+    assert_equals(copy.textContent, document.title);
+    const text = document.createTextNode("t");
+    assert_equals(target.adoptNode(text), text);
+    assert_equals(text.ownerDocument, target);
+    assert_throws_dom("NotSupportedError", target.defaultView.DOMException, () => target.adoptNode(document));
+    assert_throws_dom("HierarchyRequestError", target.defaultView.DOMException, () => target.body.append(document));
+    assert_throws_js(target.defaultView.TypeError, () => target.body.appendChild({}));
+}), "Every way to insert a node accepts nodes of another document");
+promise_test(async () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const target = frame.contentDocument, seen = [];
+    const observer = new MutationObserver(records => seen.push(...records.map(record => record.type + record.addedNodes.length)));
+    observer.observe(target.body, { childList: true, subtree: true });
+    target.body.append(document.createElement("p"));
+    await Promise.resolve();
+    assert_array_equals(seen, ["childList1"]);
+    observer.disconnect();
+    target.body.append("x");
+    await Promise.resolve();
+    assert_array_equals(seen, ["childList1"]);
+    const walker = document.createTreeWalker(target.body, NodeFilter.SHOW_ELEMENT);
+    assert_equals(walker.nextNode().localName, "p");
+    frame.remove();
+}, "Observers and walkers work on another document");
+promise_test(async () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const view = frame.contentWindow;
+    assert_equals(view.parent, window);
+    assert_equals(view.window, view);
+    frame.remove();
+    for (let step = 0; step < 2; ++step) {
+        assert_true(view.closed);
+        assert_equals(view.parent, null);
+        assert_equals(view.top, null);
+        assert_equals(view.self, view);
+        await new Promise(resolve => step_timeout(resolve, 20));
+    }
+}, "The window of a removed frame has no parent");
+const closedFrameTest = (use, name) => async_test(t => {
+    const realms = [];
+    const open = t.step_func(() => {
+        if (realms.length === 8) {
+            assert_less_than_equal(realms.filter(realm => realm.deref()).length, 2);
+            t.done();
+            return;
+        }
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<p>text</p>";
+        frame.onload = t.step_func(() => {
+            realms.push(new WeakRef(frame.contentWindow.Object));
+            use(frame.contentDocument);
+            setTimeout(() => {
+                frame.remove();
+                setTimeout(open, 20);
+            }, 40);
+        });
+        document.body.append(frame);
+    });
+    setTimeout(open, 0);
+}, name);
+closedFrameTest(() => {}, "The objects of removed frames are collected");
+closedFrameTest(target => new ResizeObserver(() => {}).observe(target.body), "A size observer does not keep the objects of removed frames");
+test(() => {
+    assert_throws_dom("SecurityError", () => { document.domain = "example.com"; });
+    assert_throws_dom("SecurityError", () => { document.domain = ""; });
+    document.domain = location.hostname;
+    assert_equals(document.domain, location.hostname);
+    for (const name of ["locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar"])
+        assert_equals(typeof window[name].visible, "boolean", name);
+    assert_equals(typeof screenX + typeof screenY + typeof screenLeft + typeof screenTop, "number".repeat(4));
+    window.screenX = "own";
+    assert_equals(screenX, "own");
+}, "Members of the window");
+</script>

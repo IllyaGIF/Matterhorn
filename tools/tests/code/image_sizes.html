@@ -1,0 +1,178 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Choosing an image by its size on the page</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const widths = [1, 50, 100, 200, 400, 800, 1600, 3200, 6400];
+const candidates = widths.map(width => `?${width} ${width}w`).join(", ");
+const expected = size => {
+    const wanted = size * devicePixelRatio;
+    return widths.find(width => width >= wanted) ?? widths.at(-1);
+};
+const chosen = image => +new URL(image.currentSrc).search.slice(1);
+const make = attributes => {
+    const image = document.createElement("img");
+    for (const [name, value] of Object.entries(attributes))
+        image.setAttribute(name, value);
+    return image;
+};
+const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+const wide = innerWidth;
+for (const [sizes, size] of [
+    ["100px", 100], [" 100px ", 100], ["1in", 96], ["10em", 160], ["10rem", 160], ["50vw", wide / 2], ["0", 0],
+    ["calc(50px + 50px)", 100], ["calc(50vw - 20px)", wide / 2 - 20], ["min(100px, 100vw)", 100], ["calc(10px - 50px)", 0],
+    ["(min-width: 1px) 100px, 400px", 100], ["(min-width: 99999px) 100px, 200px", 200],
+    ["(min-width: 1px) and (max-width: 99999px) 100px", 100], ["not (min-width: 1px) 400px, 50px", 50],
+    ["(width >= 1px) calc(25px * 2), 400px", 50],
+    ["((min-width: 1px) or (max-width: 1px)) 200px, 400px", 200],
+    ["", wide], ["50%", wide], ["-100px", wide], ["100", wide], ["red", wide], ["(min-width: 1px)", wide],
+    ["(min-width: 99999px) 100px", wide], ["50%, 100px", 100], [",, 100px", 100], ["100px, 400px", 100],
+    ["screen 100px, 200px", 200], ["100px 200px, 50px", 50], ["10s, 200px", 200], ["(min-width: 1px 100px", wide],
+    ["(min-width: calc(0)) 100px, 400px", 100], ["(min-width: calc(1 - 1)) 100px, 400px", 100], ["(min-width: calc(5)) 400px, 100px", 100],
+    ["(max-width: calc(0)) 400px, 100px", 100], ["calc(0)", wide], ["calc(0px / 0)", wide], ["calc(1px / 0)", wide], ["calc(-1px / 0)", wide],
+    ["calc(1vw / 0), 100px", 100], ["max(50px, 0px / 0), 100px", 100], ["calc(-1px), 400px", 0],
+]) {
+    promise_test(async t => {
+        const image = make({ sizes, srcset: candidates });
+        t.add_cleanup(() => image.remove());
+        document.body.append(image);
+        await settle();
+        assert_equals(chosen(image), expected(size));
+    }, `sizes="${sizes}"`);
+}
+promise_test(async t => {
+    const image = make({ srcset: candidates, sizes: "100px" });
+    t.add_cleanup(() => image.remove());
+    document.body.append(image);
+    await settle();
+    assert_equals(chosen(image), expected(100));
+    image.sizes = "400px";
+    await settle();
+    assert_equals(chosen(image), expected(400));
+    image.removeAttribute("sizes");
+    await settle();
+    assert_equals(chosen(image), expected(wide));
+}, "Changing the attribute chooses again");
+promise_test(async t => {
+    const picture = document.createElement("picture");
+    t.add_cleanup(() => picture.remove());
+    picture.innerHTML = `<source media="(max-width: 1px)" srcset="?1 1w" sizes="1px"><source srcset="${candidates}" sizes="200px"><img sizes="50px" srcset="${candidates}">`;
+    document.body.append(picture);
+    await settle();
+    assert_equals(chosen(picture.lastChild), expected(200));
+    picture.children[1].removeAttribute("sizes");
+    await settle();
+    assert_equals(chosen(picture.lastChild), expected(50), "the sizes of the image apply to a source without sizes");
+}, "A source of a picture uses its own sizes");
+promise_test(async t => {
+    const image = make({ src: "?1", srcset: "?9 9x" });
+    t.add_cleanup(() => image.remove());
+    document.body.append(image);
+    await settle();
+    assert_equals(chosen(image), devicePixelRatio > 1 ? 9 : 1);
+    image.srcset = "?50 50w";
+    image.sizes = "100px";
+    await settle();
+    assert_equals(chosen(image), 50, "src is not a candidate next to widths");
+}, "The src attribute is a candidate of density one");
+promise_test(async t => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 240;
+    canvas.height = 60;
+    const image = make({ sizes: "120px", srcset: `${canvas.toDataURL()} 240w` });
+    t.add_cleanup(() => image.remove());
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; document.body.append(image); });
+    assert_equals(image.naturalWidth, 120);
+    assert_equals(image.naturalHeight, 30);
+    assert_equals(image.getBoundingClientRect().width, 120);
+}, "The natural size follows the declared size");
+promise_test(async t => {
+    const image = make({ loading: "lazy", sizes: "auto, 1600px", srcset: candidates, style: "width: 100px; height: 20px" });
+    t.add_cleanup(() => image.remove());
+    document.body.prepend(image);
+    await settle();
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 50)));
+    assert_equals(chosen(image), expected(100));
+}, "A lazy image can use its width on the page");
+const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 50)));
+const lazy = (t, sizes, style, srcset = candidates) => {
+    const image = make({ loading: "lazy", sizes, srcset, style: `height: 20px; ${style}` });
+    t.add_cleanup(() => image.remove());
+    document.body.prepend(image);
+    return image;
+};
+promise_test(async t => {
+    const image = lazy(t, "auto, 1600px", "width: 100px");
+    await frame();
+    image.style.width = "400px";
+    await frame();
+    assert_equals(chosen(image), expected(400));
+}, "A lazy image chooses again when it grows");
+promise_test(async t => {
+    const image = lazy(t, "auto, 1600px", "width: 100px");
+    await frame();
+    image.style.display = "none";
+    image.getBoundingClientRect();
+    image.srcset = candidates.replaceAll("?", "?0");
+    image.loading = "eager";
+    await settle();
+    assert_equals(chosen(image), expected(100));
+    image.srcset = candidates;
+    await settle();
+    assert_equals(chosen(image), expected(1600), "an eager image has no automatic width");
+}, "A hidden lazy image keeps its last width");
+promise_test(async t => {
+    const image = lazy(t, "auto, 1600px", "width: 100px");
+    await frame();
+    image.remove();
+    image.srcset = candidates.replaceAll("?", "?0");
+    image.loading = "eager";
+    await settle();
+    assert_equals(chosen(image), expected(1600));
+}, "A removed image forgets its last width");
+promise_test(async t => {
+    const image = lazy(t, "auto, 1600px", "width: 100px");
+    await frame();
+    const before = image.currentSrc;
+    image.loading = "eager";
+    await settle();
+    assert_equals(image.currentSrc, before);
+}, "Turning lazy loading off does not choose again");
+const drawn = async (t, width) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = width / 2;
+    const image = make({ src: canvas.toDataURL() });
+    await image.decode();
+    t.add_cleanup(() => image.remove());
+    document.body.append(image);
+    await settle();
+    return image.src;
+};
+promise_test(async t => {
+    const loaded = await drawn(t, 60);
+    const larger = await drawn(t, 90);
+    const small = 20 * devicePixelRatio;
+    const image = make({ sizes: "20px", srcset: `?absent ${small}w, ${larger} ${small * 4}w, ${loaded} ${small * 3}w` });
+    t.add_cleanup(() => image.remove());
+    document.body.append(image);
+    assert_equals(image.currentSrc, loaded, "the nearest loaded candidate");
+    image.srcset = `?absent ${small}w, ${loaded} ${small / 2}w`;
+    await settle();
+    assert_equals(chosen(image), NaN, "a loaded candidate that is too small");
+}, "A loaded candidate is preferred to a request");
+promise_test(async t => {
+    const loaded = await drawn(t, 64);
+    const waiting = make({ src: "?requested" });
+    t.add_cleanup(() => waiting.remove());
+    document.body.append(waiting);
+    const image = make({ srcset: `?requested ${devicePixelRatio}x, ${loaded} ${devicePixelRatio * 3}x` });
+    t.add_cleanup(() => image.remove());
+    document.body.append(image);
+    await settle();
+    assert_true(image.currentSrc.endsWith("?requested"));
+}, "A candidate that is already requested stays chosen");
+</script>

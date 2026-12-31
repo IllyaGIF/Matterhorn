@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Adding event listeners</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const place = (t, markup) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    t.add_cleanup(() => holder.remove());
+    return holder;
+};
+
+test(t => {
+    const button = place(t, `<button onclick="order.push('attribute')">x</button>`).firstChild;
+    window.order = [];
+    button.addEventListener("click", () => order.push("first"));
+    button.addEventListener("click", () => order.push("capture"), true);
+    button.click();
+    assert_array_equals(order, ["capture", "attribute", "first"]);
+}, "A handler written in an attribute keeps its place before later listeners");
+
+test(t => {
+    const holder = place(t, `<b></b><b></b><b onprobe="1" onclick="order.push('late')"></b>`), order = window.order = [];
+    for (const element of holder.children) {
+        for (const type of ["probe", "click"])
+            element.addEventListener(type, event => order.push(event.type));
+        element.dispatchEvent(new Event("probe"));
+        element.click();
+    }
+    assert_array_equals(order, ["probe", "click", "probe", "click", "probe", "late", "click"]);
+}, "The same types on several elements");
+
+test(t => {
+    const element = place(t, "<b></b>").firstChild, order = window.order = [];
+    element.addEventListener("click", () => order.push("listener"));
+    element.setAttribute("onclick", "order.push('attribute')");
+    element.click();
+    element.removeAttribute("onclick");
+    element.click();
+    assert_array_equals(order, ["listener", "attribute", "listener"]);
+}, "A handler attribute added after a listener");
+
+test(t => {
+    const parent = place(t, "<b><i></i></b>").firstChild, child = parent.firstChild, order = [];
+    const listener = event => order.push(`${event.currentTarget.localName}${event.eventPhase}`);
+    for (const element of [parent, child]) {
+        for (const capture of [true, false, true, false])
+            element.addEventListener("probe", listener, capture);
+    }
+    child.dispatchEvent(new Event("probe", { bubbles: true }));
+    parent.removeEventListener("probe", listener, true);
+    child.removeEventListener("probe", listener);
+    child.dispatchEvent(new Event("probe", { bubbles: true }));
+    assert_array_equals(order, ["b1", "i2", "i2", "b3", "i2", "b3"]);
+}, "Capturing and bubbling listeners are kept apart");
+
+test(t => {
+    const order = [], holder = place(t, "<b></b>");
+    for (let index = 0; index < 600; ++index)
+        holder.addEventListener(`many-${index}`, event => order.push(event.type));
+    for (const index of [0, 15, 16, 511, 512, 599])
+        holder.firstChild.dispatchEvent(new Event(`many-${index}`, { bubbles: true }));
+    assert_array_equals(order, [0, 15, 16, 511, 512, 599].map(index => `many-${index}`));
+}, "Hundreds of event types");
+
+promise_test(async t => {
+    for (const capture of [false, true]) {
+        const element = place(t, "<div style='opacity:0;transition:opacity 10ms'></div>").firstChild;
+        const ended = new Promise(resolve => document.addEventListener("transitionend", resolve, { capture, once: true }));
+        getComputedStyle(element).opacity;
+        element.style.opacity = 1;
+        assert_equals((await ended).target, element);
+    }
+}, "Events of the browser reach listeners in both phases");
+
+test(t => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    const other = frame.contentDocument, button = other.createElement("button"), order = window.order = [];
+    other.body.append(button);
+    for (const type of ["click", "probe"])
+        button.addEventListener(type, event => order.push(event.type));
+    button.click();
+    button.dispatchEvent(new frame.contentWindow.Event("probe"));
+    const local = place(t, "<button></button>").firstChild;
+    local.addEventListener("click", () => order.push("local"));
+    local.click();
+    assert_array_equals(order, ["click", "probe", "local"]);
+}, "Elements of another window");
+
+test(t => {
+    const request = new XMLHttpRequest(), signal = new AbortController(), order = [];
+    request.addEventListener("load", () => order.push("load"));
+    request.dispatchEvent(new Event("load"));
+    window.addEventListener("probe", () => order.push("window"), { signal: signal.signal });
+    document.body.dispatchEvent(new Event("probe", { bubbles: true }));
+    signal.abort();
+    document.body.dispatchEvent(new Event("probe", { bubbles: true }));
+    assert_array_equals(order, ["load", "window"]);
+}, "Targets that are not nodes");
+
+test(() => {
+    const list = matchMedia("(min-width: 1px)"), prototype = MediaQueryList.prototype;
+    let calls = 0;
+    const listener = () => ++calls;
+    for (const name of ["addListener", "removeListener"]) {
+        for (const other of [undefined, null, {}, prototype, new EventTarget()])
+            assert_throws_js(TypeError, () => prototype[name].call(other, listener));
+        assert_throws_js(TypeError, () => list[name]());
+        list[name](null);
+    }
+    list.addListener(listener);
+    list.dispatchEvent(new Event("change"));
+    list.removeListener(listener);
+    list.dispatchEvent(new Event("change"));
+    assert_equals(calls, 1);
+}, "The old listener methods of a media query accept only their own object");
+</script>

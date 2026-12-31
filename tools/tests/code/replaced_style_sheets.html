@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Style sheets that a page replaces many times</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="target"></div>
+<script>
+const replacements = 300;
+const order = () => getComputedStyle(target).order;
+const styleElement = text => {
+    const style = document.createElement("style");
+    style.textContent = text;
+    return style;
+};
+
+test(() => {
+    for (let index = 1; index <= replacements; ++index) {
+        const style = styleElement(`#target { order: ${index} }`);
+        document.head.append(style);
+        assert_equals(order(), String(index));
+        style.remove();
+        assert_equals(order(), "0");
+    }
+}, "Removed style elements do not use up the limit");
+
+test(() => {
+    const style = styleElement("");
+    document.head.append(style);
+    for (let index = 1; index <= replacements; ++index) {
+        style.textContent = `#target { order: ${index} }`;
+        assert_equals(order(), String(index));
+    }
+    style.remove();
+}, "One style element can change its text many times");
+
+test(() => {
+    const style = styleElement("#target { order: 5 }");
+    for (let index = 0; index < replacements; ++index) {
+        document.head.append(style);
+        assert_equals(order(), "5");
+        style.remove();
+        assert_equals(order(), "0");
+    }
+}, "A style element applies again each time it returns to the document");
+
+promise_test(async () => {
+    for (let index = 1; index <= replacements; ++index) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = `data:text/css,%23target{order:${index}}`;
+        const seen = await new Promise((resolve, reject) => {
+            link.onload = () => {
+                const applied = order();
+                link.remove();
+                resolve([applied, order()]);
+            };
+            link.onerror = reject;
+            document.head.append(link);
+        });
+        assert_array_equals(seen, [String(index), "0"]);
+    }
+}, "A link can be removed by its own load event many times");
+</script>

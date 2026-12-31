@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Addresses and the base address</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+test(() => {
+    const url = new URL("http://user:pass@example.com:8080/a/b?q=1#top");
+    url.protocol = "https";
+    url.port = "443";
+    url.pathname = "/c d";
+    url.search = "x=y z";
+    url.hash = "";
+    assert_equals(url.href, "https://user:pass@example.com/c%20d?x=y%20z");
+    url.host = "other.test:99";
+    assert_equals(url.port, "99");
+    url.hostname = "a]b";
+    assert_equals(url.hostname, "other.test");
+    url.protocol = "mailto";
+    assert_equals(url.protocol, "https:");
+}, "Every part of an address can be replaced and wrong values are ignored");
+
+test(() => {
+    const url = new URL("http://example.com/?a=1&b=2&a=3");
+    url.searchParams.delete("a", "1");
+    url.searchParams.append("c", "ж +");
+    assert_equals(url.search, "?b=2&a=3&c=%D0%B6+%2B");
+    url.search = "?z=9";
+    assert_equals([...url.searchParams].join("|"), "z,9");
+}, "The parameter list and the address follow each other");
+
+test(t => {
+    const base = document.createElement("base");
+    base.href = "/first/";
+    const link = document.createElement("a");
+    link.setAttribute("href", "page");
+    document.head.append(base);
+    t.add_cleanup(() => base.remove());
+    assert_equals(link.href, location.origin + "/first/page");
+    base.setAttribute("href", "/second/");
+    assert_equals(link.href, location.origin + "/second/page");
+    base.remove();
+    assert_equals(link.href, new URL("page", location.href).href);
+}, "The base address changes together with its element");
+</script>

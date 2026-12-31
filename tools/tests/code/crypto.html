@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Web cryptography and secure contexts</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const { subtle } = crypto;
+const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join("");
+const bytes = text => Uint8Array.from(text.match(/../g) ?? [], pair => parseInt(pair, 16));
+const rejects = (test, name, promise, message) => promise_rejects_dom(test, name, promise, message);
+
+promise_test(async t => {
+    await rejects(t, "SyntaxError", subtle.generateKey({ name: "AES-GCM", length: 128 }, true, []));
+    await rejects(t, "SyntaxError", subtle.generateKey({ name: "AES-GCM", length: 128 }, true, ["sign"]));
+    await rejects(t, "OperationError", subtle.generateKey({ name: "AES-GCM", length: 100 }, true, ["encrypt"]));
+    await promise_rejects_js(t, TypeError, subtle.generateKey({ name: "AES-GCM" }, true, ["encrypt"]));
+    await promise_rejects_js(t, TypeError, subtle.generateKey({ name: "AES-GCM", length: 128 }, true, ["fly"]));
+    await rejects(t, "SyntaxError", subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]));
+    const key = await subtle.generateKey({ name: "aes-gcm", length: 256 }, true, ["decrypt", "encrypt", "decrypt"]);
+    assert_array_equals(key.usages, ["encrypt", "decrypt"]);
+    assert_equals(key.algorithm.name, "AES-GCM");
+}, "Keys are generated only for the usages of their algorithm");
+
+promise_test(async t => {
+    const wrapping = await subtle.importKey("raw", bytes("000102030405060708090a0b0c0d0e0f"), "AES-KW", false, ["wrapKey", "unwrapKey"]);
+    const key = await subtle.importKey("raw", bytes("00112233445566778899aabbccddeeff"), "AES-CBC", true, ["encrypt"]);
+    const wrapped = await subtle.wrapKey("raw", key, wrapping, "AES-KW");
+    assert_equals(hex(wrapped), "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
+    const restored = await subtle.unwrapKey("raw", wrapped, wrapping, "AES-KW", "AES-CBC", true, ["encrypt"]);
+    assert_equals(hex(await subtle.exportKey("raw", restored)), "00112233445566778899aabbccddeeff");
+    new Uint8Array(wrapped)[3] ^= 1;
+    await rejects(t, "OperationError", subtle.unwrapKey("raw", wrapped, wrapping, "AES-KW", "AES-CBC", true, ["encrypt"]));
+}, "AES-KW wraps keys as in RFC 3394");
+
+promise_test(async t => {
+    const pair = await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const point = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
+    const compressed = new Uint8Array(33);
+    compressed.set(point.subarray(0, 33));
+    compressed[0] = 2 + (point[64] & 1);
+    const restored = await subtle.importKey("raw", compressed, { name: "ECDH", namedCurve: "P-256" }, true, []);
+    assert_equals(hex(await subtle.exportKey("raw", restored)), hex(point));
+    const jwk = await subtle.exportKey("jwk", pair.privateKey);
+    const other = await subtle.exportKey("jwk", (await subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])).privateKey);
+    await rejects(t, "DataError", subtle.importKey("jwk", { ...jwk, d: other.d }, { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]));
+    await rejects(t, "DataError", subtle.importKey("jwk", { ...jwk, ext: false }, { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]));
+    await rejects(t, "DataError", subtle.importKey("jwk", { ...jwk, key_ops: ["deriveKey"] }, { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]));
+}, "Imported elliptic curve keys are checked and normalized");
+
+promise_test(async () => {
+    const pair = await subtle.generateKey("X25519", true, ["deriveBits"]);
+    const point = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
+    const secret = hex(await subtle.deriveBits({ name: "X25519", public: pair.publicKey }, pair.privateKey, 256));
+    point[31] |= 128;
+    const alias = await subtle.importKey("raw", point, "X25519", true, []);
+    assert_equals(hex(await subtle.deriveBits({ name: "X25519", public: alias }, pair.privateKey, 256)), secret);
+    for (const [format, key, usages] of [["spki", pair.publicKey, []], ["pkcs8", pair.privateKey, ["deriveBits"]], ["jwk", pair.privateKey, ["deriveBits"]]]) {
+        const data = await subtle.exportKey(format, key);
+        const restored = await subtle.importKey(format, data, "X25519", true, usages);
+        assert_equals(JSON.stringify(await subtle.exportKey("jwk", restored)), JSON.stringify(await subtle.exportKey("jwk", key)), format);
+    }
+}, "X25519 ignores the unused bit and supports every key format");
+
+promise_test(async t => {
+    const key = await subtle.importKey("raw", new TextEncoder().encode("password"), "PBKDF2", false, ["deriveBits", "deriveKey"]);
+    const parameters = { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode("salt"), iterations: 4096 };
+    assert_equals(hex(await subtle.deriveBits(parameters, key, 256)), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+    await rejects(t, "OperationError", subtle.deriveBits(parameters, key, null));
+    await rejects(t, "OperationError", subtle.deriveBits(parameters, key, 12));
+    await promise_rejects_js(t, TypeError, subtle.deriveBits(parameters, key, -8));
+    await rejects(t, "NotSupportedError", subtle.exportKey("raw", key));
+}, "PBKDF2 derives the published value and rejects invalid lengths");
+
+promise_test(async () => {
+    const key = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+    const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("crypto-keys", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("keys");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    const finished = request => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    await finished(database.transaction("keys", "readwrite").objectStore("keys").put({ key, box: new DOMRect(1, 2, 3, 4) }, "main"));
+    const stored = await finished(database.transaction("keys").objectStore("keys").get("main"));
+    database.close();
+    assert_true(stored.key instanceof CryptoKey);
+    assert_false(stored.key.extractable);
+    assert_true(stored.box instanceof DOMRect);
+    const data = new Uint8Array([1, 2, 3]);
+    assert_true(await subtle.verify("HMAC", stored.key, await subtle.sign("HMAC", key, data), data));
+    assert_true(structuredClone(key) instanceof CryptoKey);
+}, "Keys survive structured cloning and IndexedDB");
+
+promise_test(async () => {
+    const source = "<script>parent.postMessage([isSecureContext, typeof crypto.subtle], '*')<\/script>";
+    const load = prepare => new Promise(resolve => {
+        const frame = document.createElement("iframe");
+        prepare(frame);
+        addEventListener("message", event => {
+            frame.remove();
+            resolve(event.data.join(" "));
+        }, { once: true });
+        document.body.append(frame);
+    });
+    assert_equals(await load(frame => frame.srcdoc = source), "true object");
+    assert_equals(await load(frame => { frame.sandbox = "allow-scripts"; frame.srcdoc = source; }), "true object");
+    assert_equals(await load(frame => frame.src = URL.createObjectURL(new Blob([source], { type: "text/html" }))), "true object");
+    assert_equals(await load(frame => frame.src = "data:text/html," + encodeURIComponent(source)), "false undefined");
+    const worker = new Worker(URL.createObjectURL(new Blob(["postMessage([isSecureContext, typeof crypto.subtle])"])));
+    const answer = await new Promise(resolve => worker.onmessage = event => resolve(event.data.join(" ")));
+    worker.terminate();
+    assert_equals(answer, "true object");
+}, "Frames and workers inherit the security of their creator");
+</script>

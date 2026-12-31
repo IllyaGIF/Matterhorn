@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Scrolling under a fullscreen element</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0; height: 3000px }
+#target { height: 200px; width: 300px; background: green }
+</style>
+<body>
+<div id="outer"><div id="target"></div></div>
+<script>
+const root = document.documentElement, target = document.getElementById("target"), outer = document.getElementById("outer");
+const settled = () => new Promise(resolve => setTimeout(resolve, 500));
+const scrolled = async () => {
+    for (let attempt = 0; scrollY <= 100 && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 20));
+    assert_greater_than(scrollY, 100);
+};
+const swipe = () => test_driver_internal.swipe(Array.from({ length: 11 }, (_, step) => [100, 300 - step * 20]));
+const show = async (t, element) => {
+    scrollTo(0, 0);
+    t.add_cleanup(async () => {
+        if (document.fullscreenElement)
+            await document.exitFullscreen();
+        scrollTo(0, 0);
+    });
+    await test_driver.bless("fullscreen", () => element.requestFullscreen());
+    await settled();
+};
+promise_test(async t => {
+    scrollTo(0, 0);
+    t.add_cleanup(() => scrollTo(0, 0));
+    await swipe();
+    await scrolled();
+}, "A swipe scrolls the page");
+promise_test(async t => {
+    await show(t, target);
+    assert_equals(document.fullscreenElement, target);
+    assert_equals(getComputedStyle(root).overflowY, "hidden");
+    await swipe();
+    await settled();
+    assert_equals(scrollY, 0);
+    scrollTo(0, 500);
+    assert_equals(scrollY, 500);
+}, "A swipe leaves the page under a fullscreen element in place");
+promise_test(async t => {
+    await show(t, target);
+    await document.exitFullscreen();
+    await settled();
+    assert_equals(getComputedStyle(root).overflowY, "visible");
+    await swipe();
+    await scrolled();
+}, "The page scrolls again after leaving fullscreen");
+promise_test(async t => {
+    await show(t, root);
+    assert_equals(getComputedStyle(root).overflowY, "visible");
+    await swipe();
+    await scrolled();
+}, "A fullscreen page scrolls");
+promise_test(async t => {
+    await show(t, target);
+    assert_true(root.matches(":-webkit-full-screen-ancestor"));
+    assert_true(outer.matches(":-webkit-full-screen-ancestor"));
+    assert_false(target.matches(":-webkit-full-screen-ancestor"));
+    target.remove();
+    await settled();
+    assert_false(root.matches(":-webkit-full-screen-ancestor"));
+    assert_equals(getComputedStyle(root).overflowY, "visible");
+    outer.append(target);
+}, "Removing the fullscreen element releases the page");
+</script>

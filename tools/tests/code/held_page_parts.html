@@ -1,0 +1,139 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<meta name="viewport" content="width=device-width, minimum-scale=1">
+<title>Scripts, windows and frames of a page that may not scroll</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0 }
+#tall { width: 2000px; height: 3000px }
+#window { position: fixed; left: 0; top: 0; width: 200px; height: 200px; overflow: auto; background: silver }
+#window > div { height: 260px }
+iframe { position: absolute; left: 0; top: 0; width: 300px; height: 300px; border: 0 }
+</style>
+<body>
+<div id="tall"></div>
+<script>
+const root = document.documentElement, body = document.body;
+const frames = count => new Promise(resolve => {
+    const step = () => count-- ? requestAnimationFrame(step) : resolve();
+    step();
+});
+const swipe = async (x, y, distanceX, distanceY) => {
+    await test_driver_internal.swipe(Array.from({ length: 4 }, (_, step) => [x + distanceX * step / 3, y + distanceY * step / 3]));
+    await new Promise(resolve => setTimeout(resolve, 100));
+};
+const prepare = async (t, rootStyle, bodyStyle) => {
+    root.style.cssText = rootStyle;
+    body.style.cssText = bodyStyle;
+    scrollTo(0, 0);
+    t.add_cleanup(() => {
+        root.style.cssText = body.style.cssText = "";
+        scrollTo(0, 0);
+    });
+    await frames(3);
+};
+const place = (t, markup) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    const element = holder.firstChild;
+    body.append(element);
+    t.add_cleanup(() => element.remove());
+    return element;
+};
+for (const overflow of ["hidden", "clip"]) {
+    promise_test(async t => {
+        await prepare(t, "", `overflow: ${overflow}`);
+        scrollTo(50, 500);
+        assert_array_equals([scrollX, scrollY], [50, 500]);
+        scrollBy(0, 40);
+        assert_equals(scrollY, 540);
+        document.scrollingElement.scrollTop = 70;
+        assert_equals(scrollY, 70);
+        await swipe(400, 400, 0, -200);
+        await swipe(400, 200, 0, 200);
+        assert_equals(scrollY, 70);
+        const target = place(t, '<p style="position: absolute; top: 2000px; margin: 0">target</p>');
+        target.scrollIntoView();
+        assert_equals(scrollY, 2000);
+    }, `Scripts scroll a page with overflow: ${overflow}`);
+}
+promise_test(async t => {
+    await prepare(t, "", "overflow: hidden");
+    const element = place(t, '<div id="window"><div></div></div>');
+    await swipe(100, 180, 0, -150);
+    assert_equals(element.scrollTop, 60);
+    await swipe(100, 180, 0, -150);
+    assert_equals(scrollY, 0);
+    await swipe(100, 30, 0, 150);
+    assert_equals(element.scrollTop, 0);
+}, "A window above a held page scrolls alone");
+promise_test(async t => {
+    await prepare(t, "", "");
+    const element = place(t, '<div id="window"><div></div></div>');
+    await swipe(100, 180, 0, -150);
+    assert_equals(element.scrollTop, 60);
+    assert_equals(scrollY, 0);
+    await swipe(100, 180, 0, -150);
+    assert_greater_than(scrollY, 50);
+}, "A window at its end hands swipes to a free page");
+promise_test(async t => {
+    await prepare(t, "", "");
+    const element = place(t, '<div id="window" style="overscroll-behavior: contain"><div></div></div>');
+    element.scrollTop = 60;
+    await swipe(100, 180, 0, -150);
+    assert_equals(scrollY, 0);
+}, "A window that contains its overscroll keeps swipes from a free page");
+promise_test(async t => {
+    await prepare(t, "", "");
+    const frame = place(t, '<iframe></iframe>');
+    const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+    frame.srcdoc = '<!doctype html><body style="margin: 0; overflow: hidden"><div style="height: 2000px"></div>';
+    await loaded;
+    await frames(3);
+    await swipe(100, 280, 0, -200);
+    assert_equals(frame.contentWindow.scrollY, 0);
+    assert_greater_than(scrollY, 100);
+    scrollTo(0, 0);
+    frame.contentWindow.scrollTo(0, 300);
+    assert_equals(frame.contentWindow.scrollY, 300);
+}, "A held page in a frame hands swipes to the page around it");
+for (const scrolling of ["no", "OFF", "noscroll"]) {
+    promise_test(async t => {
+        await prepare(t, "", "");
+        const frame = place(t, `<iframe scrolling="${scrolling}"></iframe>`);
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.srcdoc = '<!doctype html><body style="margin: 0"><div style="height: 340px"></div>';
+        await loaded;
+        await frames(3);
+        await swipe(100, 280, 0, -200);
+        assert_equals(frame.contentWindow.scrollY, 0);
+        assert_greater_than(scrollY, 100);
+        scrollTo(0, 0);
+        frame.contentWindow.scrollTo(0, 30);
+        assert_equals(frame.contentWindow.scrollY, 30);
+        frame.contentWindow.scrollTo(0, 0);
+        frame.setAttribute("scrolling", "yes");
+        await swipe(100, 280, 0, -200);
+        assert_equals(frame.contentWindow.scrollY, 40);
+        assert_equals(scrollY, 0);
+    }, `A frame with scrolling="${scrolling}" hands swipes to the page around it`);
+}
+promise_test(async t => {
+    await prepare(t, "", "overflow: hidden");
+    await swipe(400, 400, 0, -200);
+    assert_equals(scrollY, 0);
+    body.style.overflow = "";
+    await frames(3);
+    await swipe(400, 400, 0, -200);
+    assert_greater_than(scrollY, 100);
+    const position = scrollY;
+    body.style.overflow = "hidden";
+    await frames(3);
+    await swipe(400, 400, 0, -200);
+    assert_equals(scrollY, position);
+}, "A page is held and released in place");
+</script>

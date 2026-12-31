@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A page that arrives in two parts</title>
+<body>
+<p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p>
+<script>
+addEventListener("load", () => opener.postMessage(document.getElementById("first") ? "loaded" : "empty", "*"));
+setTimeout(() => { location.href = "early_load.py?token=1&kind=script&status=204"; }, 400);
+</script>
+<i id="first"></i>
+<i id="second"></i>

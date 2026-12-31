@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Runs the code it is sent</title>
+<body>
+<script>
+var secret = "secret of " + (location.search || "peer");
+let hidden = 1;
+function readGlobals() { return [secret, typeof window.secret, window === self]; }
+addEventListener("message", async event => {
+    const { id, code } = event.data ?? {};
+    if (id === undefined)
+        return;
+    let answer;
+    try {
+        answer = await (0, eval)(code);
+    } catch (error) {
+        answer = error.name;
+    }
+    event.source.postMessage({ id, answer }, "*");
+});
+(window.opener ?? parent).postMessage({ ready: location.search }, "*");
+</script>

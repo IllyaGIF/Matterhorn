@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Methods and accessors refuse objects they do not belong to</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const members = [
+    [HTMLElement, ["focus", "blur", "click"], []],
+    [Element, ["checkVisibility"], []],
+    [HTMLDialogElement, ["close", "requestClose", "show", "showModal"], ["div"]],
+    [HTMLFormElement, ["submit", "requestSubmit", "reset"], ["div"]],
+    [HTMLInputElement, ["value", "checked", "files", "valueAsNumber", "valueAsDate", "selectionStart", "selectionEnd", "selectionDirection", "stepUp", "stepDown", "setSelectionRange"],
+        ["div", "textarea", "select"]],
+    [HTMLTextAreaElement, ["selectionStart", "selectionEnd", "selectionDirection", "setSelectionRange"], ["div"]],
+];
+const others = () => [undefined, null, {}, 1, document, document.createTextNode("")];
+
+for (const [owner, names, tags] of members) {
+    test(() => {
+        for (const name of names) {
+            const { get, set, value } = Object.getOwnPropertyDescriptor(owner.prototype, name);
+            for (const other of [...others(), owner.prototype, ...tags.map(tag => document.createElement(tag))]) {
+                for (const call of [get, set, value]) {
+                    if (call)
+                        assert_throws_js(TypeError, () => call.call(other, ...(call === set ? [null] : name === "setSelectionRange" ? [0, 0] : [])), `${name} on ${other === owner.prototype ? "the prototype" : other}`);
+                }
+            }
+        }
+    }, owner.name);
+}
+
+test(() => {
+    for (const other of [{}, 1, "text", () => {}]) {
+        assert_throws_js(TypeError, () => EventTarget.prototype.addEventListener.call(other, "probe", () => {}));
+        assert_throws_js(TypeError, () => EventTarget.prototype.removeEventListener.call(other, "probe", () => {}));
+        assert_throws_js(TypeError, () => EventTarget.prototype.dispatchEvent.call(other, new Event("probe")));
+    }
+}, "EventTarget");
+
+test(t => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    const input = frame.contentDocument.createElement("input");
+    frame.contentDocument.body.append(input);
+    const accessor = name => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, name);
+    accessor("value").set.call(input, "text");
+    assert_equals(accessor("value").get.call(input), "text");
+    assert_equals(input.value, "text");
+    assert_false(accessor("checked").get.call(input));
+    HTMLElement.prototype.focus.call(input);
+    HTMLElement.prototype.blur.call(input);
+}, "Elements of another window are accepted");
+</script>

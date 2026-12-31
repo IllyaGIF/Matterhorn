@@ -1,0 +1,12 @@
+AdAway default blocklist
+https://github.com/AdAway/adaway.github.io
+Commit 40757f166b5d1534e67400b5b93f5c822ae84319, file hosts.txt
+
+Contributions by Kicelo, Dominik Schuermann. Further contributors are listed in
+the commit history of the project.
+
+Licensed under the Creative Commons Attribution 3.0 Unported License.
+https://creativecommons.org/licenses/by/3.0/legalcode
+
+hosts.txt is unchanged. The build turns its host names into the table
+blocked_hosts.bin together with the host names of RU AdList.

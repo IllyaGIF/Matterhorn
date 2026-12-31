@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset=utf-8><style>
+body{margin:0;font:12px sans-serif}.c{position:absolute;width:100px;height:100px;background:#eee}
+.c div{box-sizing:border-box}.g{background:#0a0}.r{background:#d00}.a{position:absolute}.rel{position:relative}
+</style>
+<div class=c style="left:0;top:0"><div class=rel style="height:30px"><div class="a g" style="z-index:2;top:0;left:0;width:60px;height:60px"></div></div><div class="rel r" style="height:30px;width:60px"></div></div>
+<div class=c style="left:110px;top:0"><div style="float:left;width:60px;height:30px"><div class="rel g" style="z-index:1;width:60px;height:60px"></div></div><div class="a r" style="top:0;left:0;width:60px;height:60px"></div></div>
+<div class=c style="left:220px;top:0"><span style="display:inline-block;width:60px;height:60px"><b class="rel g" style="display:block;z-index:1;width:60px;height:60px"></b></span><div class="a r" style="top:0;left:0;width:60px;height:60px"></div></div>
+<div class=c style="left:330px;top:0;z-index:0"><div class="rel g" style="width:60px;height:60px"><div class="a r" style="z-index:-1;top:0;left:0;width:60px;height:60px"></div></div></div>
+<div class=c style="left:440px;top:0"><div style="isolation:isolate;height:60px;width:60px" class=r><div class="rel r" style="z-index:5;height:60px"></div></div><div class="a g" style="z-index:1;top:0;left:0;width:60px;height:60px"></div></div>
+<div class=c style="left:550px;top:0"><div style="overflow:hidden;width:60px;height:20px"><div class="a g" style="top:0;left:0;width:60px;height:60px"></div></div></div>
+<div class=c style="left:0;top:110px"><div style="overflow:hidden;width:60px;height:20px"><div style="position:fixed;top:110px;left:0;width:60px;height:60px" class=g></div></div></div>
+<div class=c style="left:110px;top:110px"><div class="a g" style="top:0;left:0;width:60px;height:60px"></div><div style="overflow:hidden;width:60px;height:60px" class=r></div></div>
+<div class=c style="left:220px;top:110px"><div class=q id=q style="overflow:scroll;width:60px;height:30px"><div style="height:200px"></div><div class="a g" style="top:0;left:0;width:60px;height:60px"></div></div></div>
+<div class=c style="left:330px;top:110px"><div style="will-change:opacity;height:60px;width:60px" class=r><div class="rel r" style="z-index:5;height:60px"></div></div><div class="a g" style="z-index:1;top:0;left:0;width:60px;height:60px"></div></div>
+<div class=c style="left:440px;top:110px"><div class="rel r" style="overflow:hidden;width:60px;height:60px"></div><div class="rel" style="top:-60px;overflow:hidden;width:60px;height:60px"><div class="rel g" style="height:80px"></div></div></div>
+<div class=c id=d style="left:550px;top:110px"><div class=rel style="height:30px"><div class="a r" id=dq style="top:0;left:0;width:60px;height:60px"></div></div><div class="rel g" style="height:60px;width:60px;top:-30px"></div></div>
+<div class="c z" style="left:0;top:220px;line-height:60px"><span class="rel g" style="z-index:1;font-size:50px">MMMM</span><div class="a r" style="top:0;left:0;width:60px;height:60px"></div></div>
+<script>q.scrollTop=50;
+const pts=[[5,45],[115,45],[225,45],[335,45],[445,45],[555,45],[5,155],[115,155],[225,155],[335,155],[445,155],[555,155],[5,250]];
+requestAnimationFrame(()=>setTimeout(()=>{document.title=(pts.map(p=>{const e=document.elementFromPoint(...p);return e.className.includes('g')?'ok':'fail'}).join(' '));},300));
+</script>

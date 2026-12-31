@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{margin:0;font:16px sans-serif}.r{position:relative;height:100px;width:70px;float:left;margin:4px}.p{position:absolute;inset:0;background:#ddd}.t{position:relative}.s{overflow:scroll;height:100px;scrollbar-width:none}.h{overflow:hidden;height:60px}.b{background:#8cf;height:90px}</style>
+<div class=r><div class=p></div><div class=t>a</div></div>
+<div class=r><div class=s><div class=p></div><div class=t>b</div></div></div>
+<div class=r><div class=h><div class=p></div><div class="t b">c</div></div></div>
+<div class=r><div class=s style="position:relative"><div class=p></div><div class=t>d</div></div></div>
+<div class=r><div class=s><div class=p style="z-index:0"></div><div class=t style="z-index:1">e</div></div></div>
+<div class=r><div class=p></div><div class=s><div class=t style="z-index:1">f</div></div></div>
+<div class=r><div class=p></div><div class=s style="background:#fc8">flow<div class="t b">g</div></div></div>
+<div class=r><div class="h" style="border-radius:20px;border:3px solid red;position:relative"><div class="t b" style="z-index:3">h</div></div><div class=p style="top:30px;z-index:2;background:#9f9"></div></div>
+<div class=r><div class="h x" style="overflow:auto;scrollbar-width:none"><div class="t b" style="height:40px"></div><div class=h><div class="t b" style="margin-top:10px;background:#f8c">i<br>j<br>k<br>l</div></div></div><div class=p style="top:40px;z-index:0;background:#9f99"></div></div>
+<div class=r><div class="s x"><div class="t b">m</div><div class="t b" style="background:#f8c">n</div></div></div>
+<div class=r><div class="s x"><div style="height:30px"></div><div class="t b">o</div><div class=t style="z-index:-1;background:#ff0;top:-20px">under</div><div class=b></div></div></div>
+<div class=r><div class="h"><div style="position:fixed;top:250px;left:10px;width:60px;height:30px;background:#cf0"><span class=t>fix</span></div></div></div>
+<div class=r><div class="h"><div style="position:absolute;top:70px;background:#cf0"><div class=t>out</div></div></div></div>
+<div class=r style="opacity:.8"><div class="h x" style="overflow:auto"><span style="position:relative;z-index:2;background:#fc8">in<br>line<br>lay<br>er<br>x</span><div style="position:absolute;top:20px;left:30px;width:40px;height:60px;background:#9cf"></div></div></div>
+<script>
+const scrollers=document.querySelectorAll('.x');let step=0;
+const move=()=>{scrollers.forEach(e=>e.scrollTop=20+step*7%60);document.querySelectorAll('.p').forEach((e,i)=>e.style.left=(step+i)%3*30+'px');document.elementsFromPoint(40,40+step*10);if(++step<20)requestAnimationFrame(move)};
+move();
+</script>

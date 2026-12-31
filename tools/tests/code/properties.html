@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Properties that mirror attributes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const check = (tag, property, attribute, cases) => test(() => {
+    const element = document.createElement(tag);
+    for (const [value, expected] of cases) {
+        element.setAttribute(attribute, value);
+        assert_equals(element[property], expected, `${tag}.${property} for "${value}"`);
+    }
+}, `${tag}.${property}`);
+
+check("input", "maxLength", "maxlength", [["5", 5], ["-1", -1], ["word", -1], [" 7px", 7]]);
+check("input", "size", "size", [["3", 3], ["0", 20], ["-4", 20]]);
+check("input", "formMethod", "formmethod", [["POST", "post"], ["wrong", "get"]]);
+check("img", "loading", "loading", [["LAZY", "lazy"], ["eager", "eager"]]);
+check("img", "crossOrigin", "crossorigin", [["", "anonymous"], ["use-credentials", "use-credentials"], ["wrong", "anonymous"]]);
+check("td", "colSpan", "colspan", [["2", 2], ["0", 1], ["5000", 1000]]);
+check("td", "rowSpan", "rowspan", [["0", 0], ["70000", 65534]]);
+check("ol", "start", "start", [["-3", -3], ["word", 1]]);
+check("progress", "max", "max", [["2.5", 2.5], ["0", 1], ["-1", 1]]);
+check("form", "enctype", "enctype", [["text/plain", "text/plain"], ["wrong", "application/x-www-form-urlencoded"]]);
+check("script", "referrerPolicy", "referrerpolicy", [["ORIGIN", "origin"], ["wrong", ""]]);
+
+test(() => {
+    const input = document.createElement("input");
+    assert_throws_dom("IndexSizeError", () => { input.maxLength = -1; });
+    assert_throws_dom("IndexSizeError", () => { input.size = 0; });
+    input.minLength = 4;
+    assert_equals(input.getAttribute("minlength"), "4");
+}, "Numbers out of range are refused");
+
+test(() => {
+    const image = document.createElement("img");
+    assert_equals(image.crossOrigin, null);
+    image.crossOrigin = "anonymous";
+    image.crossOrigin = null;
+    assert_false(image.hasAttribute("crossorigin"));
+}, "A nullable property removes its attribute");
+
+test(() => {
+    for (const [tag, name] of [["param", "HTMLParamElement"], ["font", "HTMLFontElement"], ["dir", "HTMLDirectoryElement"]])
+        assert_true(document.createElement(tag) instanceof window[name], tag);
+}, "Old elements have their own interfaces");
+</script>

@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Elements that share a name with an HTML element in another namespace</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="log"></div>
+<script>
+const names = ["option", "select", "selectedcontent", "optgroup", "template", "input", "form", "slot", "title", "script", "style", "textarea", "button"];
+const attributes = ["selected", "checked", "disabled", "multiple", "value", "type", "form", "name"];
+const namespaces = { svg: "http://www.w3.org/2000/svg", math: "http://www.w3.org/1998/Math/MathML", other: "urn:other" };
+const count = 1500;
+
+const exercise = elements => {
+    for (const element of elements) {
+        for (const name of attributes) {
+            element.setAttribute(name, "first");
+            element.setAttribute(name, "second");
+        }
+        element.cloneNode(true).remove();
+        for (const name of attributes) {
+            assert_equals(element.getAttribute(name), "second");
+            element.removeAttribute(name);
+        }
+        assert_equals(element.attributes.length, 0);
+    }
+};
+
+for (const root of ["svg", "math"]) {
+    test(() => {
+        const holder = document.createElement("div");
+        const inner = names.map(name => `<${name}\n${attributes.map(attribute => `${attribute}="x"`).join(" ")}></${name}>`).join("");
+        holder.innerHTML = `<${root}>${inner.repeat(count)}</${root}>`;
+        const elements = [...holder.querySelectorAll("*")].filter(element => element.namespaceURI === namespaces[root] && names.includes(element.localName));
+        assert_equals(elements.length, names.length * count);
+        exercise(elements.slice(0, names.length * 20));
+    }, `Parsed inside ${root}`);
+}
+
+for (const [label, namespace] of Object.entries(namespaces)) {
+    test(() => {
+        const holder = document.createElement("div");
+        for (let index = 0; index < count; ++index) {
+            for (const name of names) {
+                const element = holder.appendChild(document.createElementNS(namespace, name));
+                element.setAttribute("selected", "");
+            }
+        }
+        exercise([...holder.children].slice(0, names.length * 20));
+    }, `Created in the ${label} namespace`);
+}
+
+test(() => {
+    const select = document.createElement("select");
+    select.innerHTML = "<option>a<option selected>b<option>c";
+    assert_equals(select.selectedIndex, 1);
+    const svg = document.createElementNS(namespaces.svg, "svg");
+    svg.innerHTML = "<option selected>a</option>";
+    assert_equals(svg.firstChild.selected, undefined);
+}, "HTML options keep their selectedness");
+</script>

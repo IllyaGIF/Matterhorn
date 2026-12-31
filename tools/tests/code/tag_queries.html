@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Looking for elements by a tag the page did not have before</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const rare = ["abbr", "address", "article", "aside", "bdi", "bdo", "blockquote", "cite", "code", "data", "del", "dfn", "em", "figcaption", "figure",
+    "footer", "h5", "h6", "header", "hgroup", "ins", "kbd", "legend", "mark", "menu", "meter", "nav", "ol", "output", "pre", "progress", "q", "s", "samp",
+    "section", "small", "strong", "sub", "sup", "time", "var", "wbr"];
+const svg = "http://www.w3.org/2000/svg";
+const other = document.implementation.createHTMLDocument("");
+const find = (root, selector) => [root.querySelector(selector), root.querySelectorAll(selector).length];
+const parsed = (markup, type) => new DOMParser().parseFromString(markup, type);
+
+const ways = {
+    "createElement": tag => document.body.appendChild(document.createElement(tag)),
+    "createElement in capitals": tag => document.body.appendChild(document.createElement(tag.toUpperCase())),
+    "createElementNS": tag => document.body.appendChild(document.createElementNS("http://www.w3.org/1999/xhtml", tag)),
+    "innerHTML": tag => {
+        const holder = document.body.appendChild(document.createElement("div"));
+        holder.innerHTML = `<${tag} title="1">text</${tag}>`;
+        return holder.firstChild;
+    },
+    "innerHTML with an omitted end tag": tag => {
+        const holder = document.body.appendChild(document.createElement("div"));
+        holder.innerHTML = `<table><td><${tag}>`;
+        return holder.querySelector("td").firstChild;
+    },
+    "insertAdjacentHTML": tag => {
+        document.body.insertAdjacentHTML("beforeend", `<${tag}></${tag}>`);
+        return document.body.lastChild;
+    },
+    "createContextualFragment": tag => document.body.appendChild(document.createRange().createContextualFragment(`<${tag}></${tag}>`).firstChild),
+    "a template": tag => {
+        const template = document.createElement("template");
+        template.innerHTML = `<${tag}></${tag}>`;
+        return document.body.appendChild(template.content.cloneNode(true).firstChild);
+    },
+    "importNode from another document": tag => document.body.appendChild(document.importNode(other.createElement(tag), true)),
+    "adoptNode from another document": tag => document.body.appendChild(document.adoptNode(other.createElement(tag))),
+    "a parsed document": tag => document.body.appendChild(parsed(`<${tag}>text</${tag}>`, "text/html").body.firstChild),
+    "a parsed XHTML document": tag => document.body.appendChild(parsed(`<${tag} xmlns="http://www.w3.org/1999/xhtml"/>`, "application/xhtml+xml").documentElement),
+};
+for (const [title, create] of Object.entries(ways)) {
+    test(() => {
+        const tag = rare.shift();
+        assert_array_equals(find(document, tag), [null, 0], "before");
+        const element = create(tag);
+        assert_array_equals(find(document, tag), [element, 1], "after");
+        assert_array_equals(find(document, `body ${tag.toUpperCase()}, ${rare.at(-1)}`), [element, 1], "in a list");
+        element.remove();
+        assert_array_equals(find(document, tag), [null, 0], "removed");
+    }, `An element made by ${title}`);
+}
+
+test(() => {
+    const tag = rare.shift(), host = document.body.appendChild(document.createElement("div")), root = host.attachShadow({ mode: "open" });
+    assert_array_equals(find(root, tag), [null, 0]);
+    const element = root.appendChild(document.createElement(tag));
+    assert_array_equals(find(root, tag), [element, 1]);
+    assert_array_equals(find(document, tag), [null, 0]);
+}, "An element in a shadow tree");
+
+test(() => {
+    const tag = rare.shift(), fresh = document.implementation.createHTMLDocument("");
+    assert_array_equals(find(fresh, tag), [null, 0]);
+    const element = fresh.body.appendChild(fresh.createElement(tag));
+    assert_array_equals(find(fresh, tag), [element, 1]);
+}, "An element of a document without a window");
+
+test(() => {
+    const tag = rare.shift(), parent = document.createElement("p");
+    parent.append(document.createElement("i"));
+    assert_array_equals(find(parent, tag), [null, 0]);
+    assert_equals(parent.firstChild.closest(tag), null);
+    assert_false(parent.firstChild.matches(tag));
+    assert_array_equals(find(parent, `${tag}, i`), [parent.firstChild, 1]);
+    assert_array_equals(find(parent, `:not(${tag})`), [parent.firstChild, 1]);
+}, "A tag the page never had beside one it has");
+
+test(() => {
+    assert_array_equals(find(document, "x-unknown"), [null, 0]);
+    const element = document.body.appendChild(document.createElement("x-unknown"));
+    assert_array_equals(find(document, "x-unknown"), [element, 1]);
+}, "An unknown tag");
+
+test(() => {
+    for (const name of ["linearGradient", "foreignObject", "feGaussianBlur", "Q"]) {
+        const lower = name.toLowerCase();
+        const picture = document.body.appendChild(document.createElementNS(svg, "svg"));
+        const element = picture.appendChild(document.createElementNS(svg, name));
+        assert_equals(document.querySelector(name), element, name);
+        picture.remove();
+        assert_equals(document.querySelector(lower), null, lower);
+    }
+}, "Tags with capital letters");
+</script>

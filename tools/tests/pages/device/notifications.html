@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Уведомления</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js?feature=bidi"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+const permit = state => test_driver.bidi.permissions.set_permission({ descriptor: { name: "notifications" }, state });
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const next = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+
+promise_test(async () => {
+    await permit("prompt");
+    assert_equals(Notification.permission, "default");
+    const early = new Notification("Рано");
+    await next(early, "error");
+    let told;
+    const answer = Notification.requestPermission(state => { told = state; });
+    await pause(100);
+    assert_equals(Notification.permission, "default", "без ответа разрешения нет");
+    drive("answer granted");
+    assert_equals(await answer, "granted");
+    assert_equals(told, "granted");
+    assert_equals(Notification.permission, "granted");
+    assert_equals((await navigator.permissions.query({ name: "notifications" })).state, "granted");
+    assert_equals(await Notification.requestPermission(), "granted");
+}, "Вопрос задаётся один раз");
+
+promise_test(async () => {
+    await permit("granted");
+    const notification = new Notification("Письмо", { body: "Текст", tag: "почта", data: { number: 7 }, icon: "icon.png", silent: true, requireInteraction: true });
+    assert_true((await next(notification, "show")).isTrusted);
+    assert_array_equals([notification.title, notification.body, notification.tag, notification.data.number, notification.silent, notification.requireInteraction, notification.dir],
+        ["Письмо", "Текст", "почта", 7, true, true, "auto"]);
+    assert_equals(notification.icon, new URL("icon.png", location.href).href);
+    const closed = next(notification, "close");
+    const clicked = next(notification, "click").then(event => [event.cancelable, navigator.userActivation?.isActive ?? true]);
+    drive("notification click");
+    assert_array_equals(await clicked, [true, true]);
+    await closed;
+}, "show, click и close приходят странице");
+
+promise_test(async () => {
+    await permit("granted");
+    const events = [];
+    const first = new Notification("Один", { tag: "a" });
+    first.onclose = () => events.push("close");
+    const second = new Notification("Два", { tag: "a" });
+    second.onshow = () => events.push("show");
+    await next(second, "show");
+    assert_array_equals(events, ["close", "show"]);
+    const other = new Notification("Три", { tag: "b" });
+    await next(other, "show");
+    assert_array_equals(events, ["close", "show"]);
+    second.close();
+    other.close();
+    await next(other, "close");
+}, "Одинаковый tag заменяет старое уведомление");
+
+promise_test(async () => {
+    await permit("granted");
+    drive("notification refuse");
+    await pause(100);
+    await next(new Notification("Нет"), "error");
+    await permit("denied");
+    await next(new Notification("Нет"), "error");
+    assert_equals(await Notification.requestPermission(), "denied");
+}, "Отказ устройства и сайта даёт error");
+
+test(() => {
+    assert_throws_js(TypeError, () => new Notification());
+    assert_throws_js(TypeError, () => new Notification("a", { dir: "up" }));
+    assert_throws_js(TypeError, () => new Notification("a", { renotify: true }));
+    assert_throws_js(TypeError, () => new Notification("a", { actions: [{ action: "b", title: "c" }] }));
+    assert_equals(Notification.maxActions, 0);
+}, "Неверные параметры отвергаются");
+</script>

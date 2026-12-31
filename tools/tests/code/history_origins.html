@@ -1,0 +1,297 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>History entries keep the origin of their documents</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const here = new URL("support/window_peer.html", location), there = new URL(here);
+there.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const outcome = action => { try { return String(action()); } catch (error) { return error.name; } };
+let serial = 0;
+const ready = query => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (event.data.ready === query) {
+        removeEventListener("message", listen);
+        resolve(event.source);
+    }
+}));
+const ask = (target, code) => new Promise((resolve, reject) => {
+    const id = ++serial, late = setTimeout(() => reject(new Error("no answer to " + code)), 1000);
+    addEventListener("message", function listen(event) {
+        if (event.data.id === id) {
+            removeEventListener("message", listen);
+            clearTimeout(late);
+            resolve(event.data.answer);
+        }
+    });
+    target.postMessage({ id, code }, "*");
+});
+const nest = async (t, sandbox, base = there) => {
+    const frame = document.createElement("iframe"), query = "?" + ++serial, loaded = ready(query);
+    frame.src = base.href + query;
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    const parent = await loaded;
+    await ask(parent, `new Promise(resolve => {
+        window.child = document.createElement("iframe");
+        ${sandbox === undefined ? "" : `child.setAttribute("sandbox", ${JSON.stringify(sandbox)});`}
+        child.onload = () => resolve(0);
+        child.src = "blank.html";
+        document.body.append(child);
+    })`);
+    return { parent, inner: parent[0] };
+};
+const load = async (parent, action) => {
+    await ask(parent, `window.loaded = new Promise(resolve => { child.onload = () => setTimeout(resolve, 0, 0); }); 0`);
+    await action();
+    await ask(parent, "loaded");
+};
+const leave = parent => load(parent, () => ask(parent, `frames[0].location.href = ${JSON.stringify(there.href.replace("window_peer", "blank") + "?")} + Math.random(); 0`));
+const back = parent => load(parent, () => ask(parent, "history.back(); 0"));
+const parentReads = parent => ask(parent, "String(frames[0].document.URL) + ' ' + JSON.stringify(frames[0].history.state)");
+const reads = inner => outcome(() => inner.document.URL + " " + JSON.stringify(inner.history.state));
+const own = async (parent, inner, url = "about:blank") => {
+    await load(parent, () => { inner.location.href = url; });
+    inner.history.pushState("mine", "");
+};
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner);
+    assert_equals(await parentReads(parent), "SecurityError", "before");
+    await leave(parent);
+    assert_equals(reads(inner), "SecurityError", "another page");
+    await back(parent);
+    assert_equals(await parentReads(parent), "SecurityError", "the parent");
+    assert_equals(reads(inner), 'about:blank "mine"');
+    assert_equals(inner.origin, origin);
+    await load(parent, () => { inner.location.reload(); });
+    assert_equals(await parentReads(parent), "SecurityError", "the parent after a reload");
+    assert_equals(reads(inner), 'about:blank "mine"', "reloaded");
+}, "about:blank returns to the page that opened it");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner, "about:blank?first");
+    inner.location.hash = "part";
+    inner.history.replaceState("part", "");
+    await leave(parent);
+    await back(parent);
+    assert_equals(reads(inner), 'about:blank?first#part "part"');
+    assert_equals(await parentReads(parent), "SecurityError");
+    history.back();
+    await new Promise(resolve => t.step_timeout(resolve, 200));
+    assert_equals(reads(inner), 'about:blank?first "mine"');
+    assert_equals(await parentReads(parent), "SecurityError");
+}, "Entries of one document share its origin");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await load(parent, () => ask(parent, "frames[0].location.href = 'about:blank'; frames[0].name = 'x'; 0"));
+    assert_equals(reads(inner), "SecurityError");
+    assert_equals(await parentReads(parent), "about:blank null");
+    await leave(parent);
+    await load(parent, () => { history.back(); });
+    assert_equals(reads(inner), "SecurityError");
+    assert_equals(await parentReads(parent), "about:blank null");
+}, "A traversal by another page does not hand it the document");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await load(parent, () => ask(parent, "child.removeAttribute('src'); child.srcdoc = '<p>inside</p>'; 0"));
+    await ask(parent, "frames[0].history.pushState('mine', ''); 0");
+    await ask(parent, "frames[0].document.body.append('changed'); 0");
+    await load(parent, () => ask(parent, `frames[0].location.href = "blank.html?after"; 0`));
+    await back(parent);
+    assert_equals(await parentReads(parent), 'about:srcdoc "mine"');
+    assert_equals(await ask(parent, "frames[0].document.body.textContent"), "inside");
+    assert_equals(reads(inner), "SecurityError");
+    await load(parent, () => ask(parent, "frames[0].location.reload(); 0"));
+    assert_equals(await parentReads(parent), 'about:srcdoc "mine"');
+    assert_equals(await ask(parent, "frames[0].document.body.textContent"), "inside");
+}, "about:srcdoc returns with its markup to its page");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    const url = await ask(parent, "window.address = URL.createObjectURL(new Blob(['<p>blob</p>'], { type: 'text/html' }))");
+    await load(parent, () => ask(parent, "frames[0].location.href = address; 0"));
+    await ask(parent, "frames[0].history.pushState('mine', ''); 0");
+    await leave(parent);
+    await back(parent);
+    assert_equals(await parentReads(parent), `${url} "mine"`);
+    assert_equals(reads(inner), "SecurityError");
+    await leave(parent);
+    await ask(parent, "URL.revokeObjectURL(address)");
+    await back(parent);
+    assert_equals(reads(inner), "SecurityError");
+}, "blob: returns to the origin that made it");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await load(parent, () => { inner.location.href = "data:text/html,<script>history.replaceState('mine', '')<\/script>"; });
+    for (const step of [null, leave, back]) {
+        await step?.(parent);
+        if (step !== leave) {
+            assert_equals(reads(inner), "SecurityError");
+            assert_equals(await parentReads(parent), "SecurityError");
+        }
+    }
+}, "data: stays closed to everyone");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner);
+    await load(parent, () => { inner.location.href = "javascript:'<p>written</p>'"; });
+    assert_equals(inner.document.body.textContent, "written");
+    assert_equals(await parentReads(parent), "SecurityError", "written");
+    await leave(parent);
+    await back(parent);
+    assert_equals(await parentReads(parent), "SecurityError");
+    assert_equals(outcome(() => inner.document.URL), "about:blank");
+}, "A document made by javascript: keeps the origin of the entry");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner);
+    inner.document.open();
+    inner.document.write("<p>opened</p>");
+    inner.document.close();
+    assert_equals(await parentReads(parent), "SecurityError", "opened");
+    await leave(parent);
+    await back(parent);
+    assert_equals(await parentReads(parent), "SecurityError");
+    assert_equals(outcome(() => inner.origin), origin);
+}, "document.open keeps the origin of the entry");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t, "allow-scripts");
+    await load(parent, () => { inner.location.href = "about:blank"; });
+    assert_equals(reads(inner), "SecurityError");
+    assert_equals(await parentReads(parent), "SecurityError");
+    await leave(parent);
+    await back(parent);
+    assert_equals(reads(inner), "SecurityError");
+    assert_equals(await parentReads(parent), "SecurityError");
+    await ask(parent, "child.removeAttribute('sandbox'); 0");
+    await leave(parent);
+    await back(parent);
+    assert_equals(await parentReads(parent), "SecurityError");
+}, "A sandboxed document gets an origin of its own");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t, "allow-scripts allow-same-origin");
+    await own(parent, inner);
+    await leave(parent);
+    await back(parent);
+    assert_equals(reads(inner), 'about:blank "mine"');
+    assert_equals(await parentReads(parent), "SecurityError");
+}, "A sandbox with allow-same-origin keeps the origin of the entry");
+
+promise_test(async t => {
+    const outer = document.createElement("iframe"), query = "?" + ++serial, loaded = ready(query);
+    outer.setAttribute("sandbox", "allow-scripts");
+    outer.src = here.href + query;
+    document.body.append(outer);
+    t.add_cleanup(() => outer.remove());
+    const parent = await loaded;
+    await ask(parent, `new Promise(resolve => {
+        window.child = document.createElement("iframe");
+        child.onload = () => resolve(0);
+        document.body.append(child);
+    })`);
+    await load(parent, () => { parent[0].location.href = "about:blank?outside"; });
+    assert_equals(await parentReads(parent), "SecurityError");
+    assert_equals(reads(parent[0]), "SecurityError");
+}, "A sandboxed page does not own what others open inside it");
+
+promise_test(async t => {
+    const code = await (await fetch(here)).text(), outer = document.createElement("iframe"), loaded = ready("");
+    outer.src = "data:text/html," + encodeURIComponent(code);
+    document.body.append(outer);
+    t.add_cleanup(() => outer.remove());
+    const owner = await loaded;
+    await ask(owner, `new Promise(resolve => {
+        const frame = document.createElement("iframe");
+        addEventListener("message", event => event.data.ready === "?middle" && resolve(0));
+        frame.src = ${JSON.stringify(there.href + "?middle")};
+        document.body.append(frame);
+    })`);
+    const parent = owner[0];
+    await ask(parent, `new Promise(resolve => {
+        window.child = document.createElement("iframe");
+        child.onload = () => resolve(0);
+        child.src = "blank.html";
+        document.body.append(child);
+    })`);
+    await load(parent, () => ask(owner, "frames[0][0].location.href = 'about:blank'; 0"));
+    const read = "frames[0][0].document.URL + ' ' + JSON.stringify(frames[0][0].history.state)";
+    await ask(owner, "frames[0][0].history.pushState('mine', ''); 0");
+    assert_equals(await ask(owner, read), 'about:blank "mine"');
+    assert_equals(await parentReads(parent), "SecurityError");
+    await leave(parent);
+    await back(parent);
+    assert_equals(await ask(owner, read), 'about:blank "mine"', "returned");
+    assert_equals(await parentReads(parent), "SecurityError");
+    assert_equals(reads(parent[0]), "SecurityError");
+}, "A page without an origin gets back what it opened");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner);
+    await load(parent, () => ask(parent, `frames[0].location.href = "blank.html?after"; 0`));
+    await ask(parent, "frames[0].history.replaceState('theirs', ''); 0");
+    await back(parent);
+    assert_equals(reads(inner), 'about:blank "mine"');
+    await load(parent, () => { history.forward(); });
+    assert_equals(await parentReads(parent), `${there.href.replace("window_peer.html", "blank.html")}?after "theirs"`);
+    assert_equals(reads(inner), "SecurityError");
+}, "Going forward again gives each page its own state");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t);
+    await own(parent, inner);
+    await leave(parent);
+    await load(parent, () => ask(parent, "history.back(); setTimeout(() => { frames[0].location.href = 'about:blank?own'; }); 0"));
+    await new Promise(resolve => t.step_timeout(resolve, 200));
+    const seen = await parentReads(parent);
+    assert_true(seen === "SecurityError" || seen === "about:blank?own null", seen);
+    assert_false(seen.includes("mine"));
+}, "A navigation started during a traversal uses its own origin");
+
+promise_test(async t => {
+    const { parent, inner } = await nest(t, undefined, here);
+    const target = "/common/redirect.py?location=" + encodeURIComponent(there.href + "?moved");
+    await ask(parent, `frames[0].history.pushState("mine", "", ${JSON.stringify(target)}); 0`);
+    await leave(parent);
+    await load(parent, () => { history.back(); });
+    assert_equals(await ask(inner, "location.search + JSON.stringify(history.state)"), "?movednull");
+}, "An entry that now leads to another origin gives it no state");
+
+promise_test(async t => {
+    const loaded = ready("?popup"), popup = window.open(there.href + "?popup");
+    t.add_cleanup(() => popup.close());
+    await loaded;
+    const settled = async condition => {
+        for (let turn = 0; turn < 100 && !condition(); ++turn)
+            await new Promise(resolve => t.step_timeout(resolve, 20));
+    };
+    const blank = () => outcome(() => popup.document.URL) === "about:blank";
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    popup.location.href = "about:blank";
+    await settled(blank);
+    assert_equals(reads(popup), "about:blank null", "opened");
+    assert_equals(popup.origin, origin);
+    popup.history.replaceState("mine", "");
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    const again = ready("?later");
+    popup.location.href = there.href + "?later";
+    await again;
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    popup.postMessage({ id: 0, code: "history.back()" }, "*");
+    await settled(blank);
+    assert_equals(reads(popup), 'about:blank "mine"', "returned");
+    popup.location.reload();
+    await new Promise(resolve => t.step_timeout(resolve, 200));
+    assert_equals(reads(popup), 'about:blank "mine"', "reloaded");
+}, "about:blank in an opened window returns to the page that opened it");
+</script>

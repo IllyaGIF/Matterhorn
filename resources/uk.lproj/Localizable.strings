@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%.0f KB</key>
+	<string>%.0f КБ</string>
+	<key>%.1f MB</key>
+	<string>%.1f МБ</string>
+	<key>%.2f GB</key>
+	<string>%.2f ГБ</string>
+	<key>%@ of %@</key>
+	<string>%@ із %@</string>
+	<key>A browser for older iPhones and iPads</key>
+	<string>Браузер для старих iPhone та iPad</string>
+	<key>Ad blocking</key>
+	<string>Блокування реклами</string>
+	<key>Ad filters: AdAway and RU AdList, CC BY 3.0 licence</key>
+	<string>Фільтри реклами: AdAway і RU AdList, ліцензія CC BY 3.0</string>
+	<key>Add bookmark</key>
+	<string>Додати до закладок</string>
+	<key>Address of the home page</key>
+	<string>Адреса домашньої сторінки</string>
+	<key>Allow</key>
+	<string>Дозволити</string>
+	<key>Allow this site to show notifications?</key>
+	<string>Дозволити сайту показувати сповіщення?</string>
+	<key>Allow this site to use the motion sensors?</key>
+	<string>Дозволити сайту дізнаватися нахил і рух пристрою?</string>
+	<key>Allow this site to use your location?</key>
+	<string>Дозволити сайту дізнатися, де ви перебуваєте?</string>
+	<key>Always desktop version</key>
+	<string>Вигляд для комп’ютера</string>
+	<key>Appearance</key>
+	<string>Зовнішній вигляд</string>
+	<key>Back</key>
+	<string>Назад</string>
+	<key>Block ads</key>
+	<string>Блокувати рекламу</string>
+	<key>Block pop-ups</key>
+	<string>Без спливних вікон</string>
+	<key>Bookmark</key>
+	<string>Закладка</string>
+	<key>Bookmarks</key>
+	<string>Закладки</string>
+	<key>Cancel</key>
+	<string>Скасувати</string>
+	<key>Check automatically</key>
+	<string>Перевіряти автоматично</string>
+	<key>Check for updates</key>
+	<string>Перевірити оновлення</string>
+	<key>Check the address and the internet connection.</key>
+	<string>Перевірте адресу та підключення до інтернету.</string>
+	<key>Check the date and time in the settings of the device.</key>
+	<string>Перевірте дату й час у налаштуваннях пристрою.</string>
+	<key>Checking the file…</key>
+	<string>Перевіряємо файл…</string>
+	<key>Checking…</key>
+	<string>Перевіряємо…</string>
+	<key>Clear</key>
+	<string>Очистити</string>
+	<key>Clear history</key>
+	<string>Очистити історію</string>
+	<key>Clear history?</key>
+	<string>Очистити історію?</string>
+	<key>Clear site data</key>
+	<string>Очистити дані сайтів</string>
+	<key>Clear site data? You will have to sign in to sites again.</key>
+	<string>Очистити дані сайтів? На сайти доведеться увійти знову.</string>
+	<key>Close</key>
+	<string>Закрити</string>
+	<key>Close all</key>
+	<string>Закрити всі</string>
+	<key>Close all tabs?</key>
+	<string>Закрити всі вкладки?</string>
+	<key>Close menu</key>
+	<string>Закрити меню</string>
+	<key>Close tab</key>
+	<string>Закрити вкладку</string>
+	<key>Copy</key>
+	<string>Копіювати</string>
+	<key>Copy link</key>
+	<string>Скопіювати посилання</string>
+	<key>Copy or send link</key>
+	<string>Скопіювати або надіслати посилання</string>
+	<key>Current page</key>
+	<string>Поточна сторінка</string>
+	<key>Dark</key>
+	<string>Темна</string>
+	<key>Dark view</key>
+	<string>Темний вигляд</string>
+	<key>Data</key>
+	<string>Дані</string>
+	<key>Delete</key>
+	<string>Видалити</string>
+	<key>Delete the file?</key>
+	<string>Видалити файл?</string>
+	<key>Desktop version</key>
+	<string>Версія для комп’ютера</string>
+	<key>Done</key>
+	<string>Готово</string>
+	<key>Don’t Allow</key>
+	<string>Заборонити</string>
+	<key>Download</key>
+	<string>Завантажити</string>
+	<key>Download file</key>
+	<string>Завантажити файл</string>
+	<key>Download the file?</key>
+	<string>Завантажити файл?</string>
+	<key>Downloaded files</key>
+	<string>Завантажені файли</string>
+	<key>Downloads</key>
+	<string>Завантаження</string>
+	<key>Exit full screen</key>
+	<string>Вийти з повного екрана</string>
+	<key>File</key>
+	<string>Файл</string>
+	<key>Find on page</key>
+	<string>Знайти на сторінці</string>
+	<key>Forward</key>
+	<string>Вперед</string>
+	<key>Frequently visited</key>
+	<string>Часто відвідувані</string>
+	<key>GitHub asks to wait. Try again in an hour.</key>
+	<string>GitHub просить зачекати. Спробуйте за годину.</string>
+	<key>Hide the bars when scrolling</key>
+	<string>Ховати панель під час гортання</string>
+	<key>History</key>
+	<string>Історія</string>
+	<key>Home page</key>
+	<string>Домашня сторінка</string>
+	<key>Installing. The browser will close and open again by itself.</key>
+	<string>Встановлюємо. Браузер сам закриється й відкриється знову.</string>
+	<key>Language</key>
+	<string>Мова</string>
+	<key>Language code</key>
+	<string>uk</string>
+	<key>Larger text</key>
+	<string>Збільшити текст</string>
+	<key>Later</key>
+	<string>Пізніше</string>
+	<key>Light</key>
+	<string>Світла</string>
+	<key>Light view</key>
+	<string>Світлий вигляд</string>
+	<key>Load images</key>
+	<string>Завантажувати зображення</string>
+	<key>Many sites break without it</key>
+	<string>Без нього багато сайтів зламаються</string>
+	<key>Matterhorn is updated to version %@</key>
+	<string>Matterhorn оновлено до версії %@</string>
+	<key>Menu</key>
+	<string>Меню</string>
+	<key>New private tab</key>
+	<string>Нова приватна вкладка</string>
+	<key>New tab</key>
+	<string>Нова вкладка</string>
+	<key>New tabs open only when you tap</key>
+	<string>Вкладки лише після дотику</string>
+	<key>Next match</key>
+	<string>Наступний збіг</string>
+	<key>No bookmarks yet.</key>
+	<string>Закладок поки немає.</string>
+	<key>No connection</key>
+	<string>Немає підключення</string>
+	<key>No downloaded files</key>
+	<string>Немає завантажених файлів</string>
+	<key>No downloads yet. Tap a file on a page or hold a finger on a link.</key>
+	<string>Завантажень поки немає. Торкніться файлу на сторінці або затримайте палець на посиланні.</string>
+	<key>Not downloaded. Tap to try again.</key>
+	<string>Не вдалося завантажити. Торкніться, щоб повторити.</string>
+	<key>Not enough space. The update needs %@ of free space.</key>
+	<string>Бракує місця. Для оновлення потрібно вільно %@.</string>
+	<key>OK</key>
+	<string>OK</string>
+	<key>Off</key>
+	<string>Вимк.</string>
+	<key>On</key>
+	<string>Увімк.</string>
+	<key>On all sites except the chosen ones</key>
+	<string>На всіх сайтах, крім вибраних</string>
+	<key>Open</key>
+	<string>Відкрити</string>
+	<key>Open address</key>
+	<string>Відкрити адресу</string>
+	<key>Open image</key>
+	<string>Відкрити зображення</string>
+	<key>Open in new tab</key>
+	<string>Відкрити в новій вкладці</string>
+	<key>Open the page</key>
+	<string>Відкрити сторінку</string>
+	<key>Open the page again?</key>
+	<string>Відкрити сторінку знову?</string>
+	<key>Other address</key>
+	<string>Інша адреса</string>
+	<key>Page zoom</key>
+	<string>Масштаб сторінки</string>
+	<key>Pages from private tabs are not saved in the history. Sign-ins and cookies are deleted when the last private tab is closed.</key>
+	<string>Сторінки з приватних вкладок не потрапляють до історії. Входи та cookies видаляються, коли закрито останню приватну вкладку.</string>
+	<key>Photo library</key>
+	<string>Галерея</string>
+	<key>Previous match</key>
+	<string>Попередній збіг</string>
+	<key>Private</key>
+	<string>Приватна</string>
+	<key>Private tab</key>
+	<string>Приватна вкладка</string>
+	<key>Protection</key>
+	<string>Захист</string>
+	<key>Reader view</key>
+	<string>Режим читання</string>
+	<key>Recently closed</key>
+	<string>Нещодавно закриті</string>
+	<key>Reload</key>
+	<string>Оновити</string>
+	<key>Remove</key>
+	<string>Прибрати</string>
+	<key>Remove bookmark</key>
+	<string>Прибрати із закладок</string>
+	<key>Remove the download?</key>
+	<string>Прибрати завантаження?</string>
+	<key>Reopen closed tab</key>
+	<string>Повернути закриту вкладку</string>
+	<key>Save</key>
+	<string>Зберегти</string>
+	<key>Save image</key>
+	<string>Зберегти зображення</string>
+	<key>Search and home page</key>
+	<string>Пошук і стартова сторінка</string>
+	<key>Search engine</key>
+	<string>Пошук</string>
+	<key>Search or enter address</key>
+	<string>Пошук або адреса</string>
+	<key>Search with %@</key>
+	<string>Шукати в %@</string>
+	<key>Secure connection failed</key>
+	<string>Не вдалося встановити захищене з’єднання</string>
+	<key>Selected</key>
+	<string>Вибрано</string>
+	<key>Send by mail</key>
+	<string>Надіслати поштою</string>
+	<key>Settings</key>
+	<string>Налаштування</string>
+	<key>Sign-ins, cookies, saved data and cache</key>
+	<string>Входи, cookies, збережені дані та кеш</string>
+	<key>Site not found</key>
+	<string>Сайт не знайдено</string>
+	<key>Smaller text</key>
+	<string>Зменшити текст</string>
+	<key>Start</key>
+	<string>Почати</string>
+	<key>Start page</key>
+	<string>Стартова сторінка</string>
+	<key>Stop</key>
+	<string>Зупинити</string>
+	<key>Switch to open tab</key>
+	<string>Перейти на відкриту вкладку</string>
+	<key>System language</key>
+	<string>Як у системі</string>
+	<key>Tabs</key>
+	<string>Вкладки</string>
+	<key>Take photo</key>
+	<string>Зробити фото</string>
+	<key>Take photo or video</key>
+	<string>Зняти фото або відео</string>
+	<key>The browser closed it to keep working. Your place on the page is saved.</key>
+	<string>Браузер закрив її, щоб працювати далі. Місце на сторінці збережено.</string>
+	<key>The browser closed unexpectedly</key>
+	<string>Браузер несподівано закрився</string>
+	<key>The certificate of the site is out of date. Check the date on the device.</key>
+	<string>Термін дії сертифіката сайту не підходить. Перевірте дату на пристрої.</string>
+	<key>The connection is not safe</key>
+	<string>З’єднання не захищене</string>
+	<key>The connection to GitHub is not secure.</key>
+	<string>З’єднання з GitHub не захищене.</string>
+	<key>The connection was lost. What has been downloaded is kept.</key>
+	<string>Зв’язок перервався. Завантажену частину збережено.</string>
+	<key>The download is %@. The browser will close and open again by itself, your tabs will stay.</key>
+	<string>Завантажити треба %@. Браузер сам закриється й відкриється знову, вкладки залишаться.</string>
+	<key>The downloaded file is damaged.</key>
+	<string>Завантажений файл пошкоджено.</string>
+	<key>The file could not be saved. Check the free space.</key>
+	<string>Не вдалося зберегти файл. Перевірте вільне місце.</string>
+	<key>The file is larger than 64 MB and cannot be attached.</key>
+	<string>Файл більший за 64 МБ, прикріпити його не можна.</string>
+	<key>The file is no longer on GitHub.</key>
+	<string>Файлу більше немає на GitHub.</string>
+	<key>The file on GitHub does not fit this browser.</key>
+	<string>Файл на GitHub не підходить цьому браузеру.</string>
+	<key>The history is empty.</key>
+	<string>Історія порожня.</string>
+	<key>The image could not be saved</key>
+	<string>Не вдалося зберегти зображення</string>
+	<key>The image is saved to Photos</key>
+	<string>Зображення збережено у «Фото»</string>
+	<key>The page did not open</key>
+	<string>Сторінка не відкрилася</string>
+	<key>The page ran out of memory</key>
+	<string>Сторінці не вистачило пам’яті</string>
+	<key>The site and the browser could not agree on encryption.</key>
+	<string>Сайт і браузер не змогли домовитися про шифрування.</string>
+	<key>The site could not prove that it is real. Someone may be intercepting the connection.</key>
+	<string>Сайт не зміг підтвердити, що він справжній. Можливо, хтось перехоплює з’єднання.</string>
+	<key>The site does not answer or there is no internet.</key>
+	<string>Сайт не відповідає, або немає інтернету.</string>
+	<key>The site redirects in a circle.</key>
+	<string>Сайт перенаправляє по колу.</string>
+	<key>The system did not accept the update.</key>
+	<string>Система не прийняла оновлення.</string>
+	<key>The update did not finish</key>
+	<string>Не вдалося оновити</string>
+	<key>Theme</key>
+	<string>Тема</string>
+	<key>There is no app to open this file</key>
+	<string>Немає програми, яка відкриє цей файл</string>
+	<key>There is no connection to GitHub.</key>
+	<string>Немає зв’язку з GitHub.</string>
+	<key>This device does not let the browser update itself. The new version can be downloaded from its page.</key>
+	<string>На цьому пристрої браузер не може оновити себе сам. Нову версію можна завантажити з її сторінки.</string>
+	<key>This is not a site address</key>
+	<string>Це не адреса сайту</string>
+	<key>Try again</key>
+	<string>Повторити</string>
+	<key>Turn off to save traffic</key>
+	<string>Вимкніть, щоб заощадити трафік</string>
+	<key>Update</key>
+	<string>Оновити</string>
+	<key>Update the browser</key>
+	<string>Оновити браузер</string>
+	<key>Updates</key>
+	<string>Оновлення</string>
+	<key>Updating to version %@</key>
+	<string>Оновлення до версії %@</string>
+	<key>Version %@ is available</key>
+	<string>Доступна версія %@</string>
+	<key>Version %@, build %@</key>
+	<string>Версія %@, збірка %@</string>
+	<key>Visited pages and recently closed tabs</key>
+	<string>Відвідані сторінки та нещодавно закриті вкладки</string>
+	<key>Websites</key>
+	<string>Сайти</string>
+	<key>You have the latest version</key>
+	<string>Встановлено останню версію</string>
+	<key>in progress: %lu</key>
+	<string>триває: %lu</string>
+</dict>
+</plist>

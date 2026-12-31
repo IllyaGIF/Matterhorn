@@ -1,0 +1,150 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Listeners of windows and nodes called with the methods of another window</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<iframe id="same" srcdoc="<p>x"></iframe>
+<iframe id="sandboxed" sandbox srcdoc="<p>x"></iframe>
+<script>
+const { addEventListener: add, removeEventListener: remove, dispatchEvent: send } = EventTarget.prototype;
+const loaded = new Promise(resolve => window.addEventListener("load", resolve));
+const frame = async () => { await loaded; return document.getElementById("same").contentWindow; };
+const counter = () => { const listener = event => { ++listener.count; listener.event = event; }; listener.count = 0; return listener; };
+
+test(() => {
+    const listener = counter();
+    (0, addEventListener)("bare", listener);
+    add.call(null, "bare", listener);
+    add.call(window, "bare", listener);
+    (0, dispatchEvent)(new Event("bare"));
+    assert_equals(listener.count, 1);
+    assert_true(listener.event.target === window && listener.event.currentTarget === null);
+    send.call(undefined, new Event("bare"));
+    window.dispatchEvent(new Event("bare"));
+    assert_equals(listener.count, 3);
+    remove.call(undefined, "bare", listener);
+    window.dispatchEvent(new Event("bare"));
+    assert_equals(listener.count, 3);
+}, "A call without a target means the window");
+
+promise_test(async () => {
+    const inner = await frame();
+    const methods = [[add, remove, send], [inner.EventTarget.prototype.addEventListener, inner.EventTarget.prototype.removeEventListener, inner.EventTarget.prototype.dispatchEvent]];
+    const node = inner.document.createElement("b"), attached = inner.document.body, own = document.createElement("b");
+    for (const target of [inner, window, inner.document, node, attached, own, inner.document.createTextNode("x")]) {
+        for (const [adds] of methods) {
+            for (const [, removes] of methods) {
+                for (const [, , sends] of methods) {
+                    const listener = counter();
+                    adds.call(target, "note", listener);
+                    methods[0][0].call(target, "note", listener);
+                    methods[1][0].call(target, "note", listener);
+                    sends.call(target, new Event("note"));
+                    target.dispatchEvent(new inner.Event("note"));
+                    assert_equals(listener.count, 2);
+                    assert_true(listener.event.currentTarget === null && listener.event.target === target);
+                    removes.call(target, "note", listener);
+                    sends.call(target, new Event("note"));
+                    assert_equals(listener.count, 2);
+                }
+            }
+        }
+    }
+}, "The methods of either window share the listeners of a target");
+
+promise_test(async () => {
+    const inner = await frame(), order = [];
+    const node = inner.document.body.appendChild(inner.document.createElement("b"));
+    add.call(node, "note", () => order.push("outer"));
+    node.addEventListener("note", () => order.push("inner"));
+    add.call(inner, "note", () => order.push("capture"), true);
+    add.call(inner, "note", () => order.push("window"), { once: true });
+    const controller = new AbortController();
+    add.call(node, "note", () => order.push("signal"), { signal: controller.signal });
+    send.call(node, new Event("note", { bubbles: true }));
+    assert_equals(order.splice(0).join(), "capture,outer,inner,signal,window");
+    controller.abort();
+    node.dispatchEvent(new inner.Event("note", { bubbles: true }));
+    assert_equals(order.splice(0).join(), "capture,outer,inner");
+    const event = new Event("note", { cancelable: true });
+    add.call(inner, "note", event => event.preventDefault());
+    assert_false(send.call(inner, event));
+    document.body.append(node);
+    order.length = 0;
+    node.dispatchEvent(new Event("note"));
+    assert_equals(order.join(), "outer,inner");
+    node.remove();
+}, "Order, options, results and moved nodes");
+
+promise_test(async () => {
+    await loaded;
+    const other = document.getElementById("sandboxed").contentWindow;
+    for (const call of [() => add.call(other, "note", () => {}), () => remove.call(other, "note", () => {}), () => send.call(other, new Event("note")), () => other.addEventListener]) {
+        let error = null;
+        try { call(); } catch (caught) { error = caught; }
+        assert_true(error instanceof DOMException && error.name === "SecurityError");
+    }
+}, "A window of another origin refuses");
+
+promise_test(async () => {
+    await loaded;
+    const element = document.body.appendChild(document.createElement("iframe")), inner = element.contentWindow, listener = counter();
+    const kept = inner.document.createElement("b");
+    add.call(inner, "note", listener);
+    inner.EventTarget.prototype.addEventListener = () => { throw new Error("replaced"); };
+    add.call(inner, "note", listener, true);
+    send.call(inner, new Event("note"));
+    assert_equals(listener.count, 2);
+    element.remove();
+    add.call(kept, "note", listener);
+    send.call(kept, new Event("note"));
+    assert_equals(listener.count, 2);
+    const original = EventTarget.prototype.removeEventListener, controller = new AbortController(), later = counter();
+    EventTarget.prototype.removeEventListener = () => { throw new Error("replaced"); };
+    window.addEventListener("note", later, { signal: controller.signal });
+    controller.abort();
+    EventTarget.prototype.removeEventListener = original;
+    window.dispatchEvent(new Event("note"));
+    assert_equals(later.count, 0);
+}, "Removed frames and replaced methods");
+
+test(() => {
+    for (const value of [5, "text", true, Symbol()]) {
+        assert_throws_js(TypeError, () => add.call(value, "note", () => {}));
+        assert_throws_js(TypeError, () => window.addEventListener("note", value));
+    }
+    for (const target of [new EventTarget(), new XMLHttpRequest(), new AbortController().signal, performance]) {
+        const listener = counter();
+        add.call(target, "note", listener);
+        send.call(target, new Event("note"));
+        assert_equals(listener.count, 1);
+    }
+}, "Other targets keep their own listeners");
+
+test(t => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    const page = frame.contentDocument, order = [];
+    const accessor = name => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+    const make = () => page.body.appendChild(page.createElement("button"));
+    const handler = () => order.push("handler");
+    const first = make();
+    first.addEventListener("click", () => order.push("first"));
+    accessor("onclick").set.call(first, handler);
+    first.addEventListener("click", () => order.push("last"));
+    first.click();
+    assert_array_equals(order.splice(0), ["first", "handler", "last"]);
+    assert_equals(first.onclick, handler);
+    assert_equals(accessor("onclick").get.call(first), handler);
+    accessor("onclick").set.call(first, null);
+    first.click();
+    assert_array_equals(order.splice(0), ["first", "last"]);
+    assert_equals(first.onclick, null);
+    const second = make();
+    accessor("ontoggle").set.call(second, handler);
+    second.dispatchEvent(new frame.contentWindow.Event("toggle"));
+    assert_array_equals(order, ["handler"]);
+}, "Handlers set through the prototype of another window");
+</script>

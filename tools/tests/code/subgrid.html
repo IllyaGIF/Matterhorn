@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Grids that share the tracks of the grid around them</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+.outer { display: grid; width: 300px; font: 10px/10px sans-serif }
+.outer i { display: block; height: 10px }
+</style>
+<div class="outer" id="columns" style="grid-template-columns: [first] 50px 100px [last] 150px">
+<div style="display: grid; grid-template-columns: subgrid; grid-column: 1 / span 3; padding-left: 10px"><i></i><i></i><i style="grid-column: last"></i></div>
+</div>
+<div class="outer" id="content" style="grid-template-columns: auto auto; justify-content: start">
+<div style="display: grid; grid-template-columns: subgrid; grid-column: 1 / -1"><i style="width: 40px"></i><i style="width: 20px"></i></div>
+<div style="display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; column-gap: 10px"><i style="width: 10px"></i><i style="width: 70px"></i></div>
+</div>
+<div class="outer" id="rows" style="grid-template-columns: 1fr 1fr; grid-template-rows: auto auto">
+<div style="display: grid; grid-template-rows: subgrid; grid-row: span 2"><i style="height: 30px"></i><i></i></div>
+<div style="display: grid; grid-template-rows: subgrid; grid-row: span 2"><i></i><i style="height: 25px"></i></div>
+</div>
+<div id="alone" style="display: grid; grid-template-columns: subgrid"></div>
+<script>
+const items = id => [...document.querySelectorAll(`#${id} i`)].map(item => {
+    const box = item.getBoundingClientRect(), grid = document.getElementById(id).getBoundingClientRect();
+    return [box.left - grid.left, box.top - grid.top, box.width, box.height].join(" ");
+});
+test(() => assert_true(CSS.supports("grid-template-columns", "subgrid [a] repeat(auto-fill, [b])")), "The keyword is supported with names");
+test(() => assert_array_equals(items("columns"), ["10 0 40 10", "50 0 100 10", "150 0 150 10"]), "Items use the tracks, the padding and the line names");
+test(() => assert_array_equals(items("content"), ["0 0 40 10", "40 0 20 10", "0 10 10 10", "45 10 70 10"]), "Contents of every inner grid size the shared tracks");
+test(() => assert_array_equals(items("rows"), ["0 0 150 30", "0 30 150 10", "150 0 150 10", "150 30 150 25"]), "Rows align between inner grids");
+test(() => {
+    assert_equals(getComputedStyle(document.querySelector("#columns > div")).gridTemplateColumns, "subgrid [] [] [] []");
+    assert_equals(getComputedStyle(document.getElementById("alone")).gridTemplateColumns, "none");
+    assert_equals(getComputedStyle(document.getElementById("columns")).gridTemplateColumns, "[first] 50px 100px [last] 150px");
+}, "Computed styles show the tracks");
+</script>

@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Link hints, pings and hard wrapping</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const stash = token => `resources/hint_log.py?token=${token}`;
+const newToken = () => crypto.randomUUID();
+const readLog = async token => (await fetch(`${stash(token)}&read=1`, { cache: "no-store" })).json();
+const waitForLog = async (token, count) => {
+    for (let attempt = 0; attempt < 40; ++attempt) {
+        const log = await readLog(token);
+        if (log.length >= count)
+            return log;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return readLog(token);
+};
+const link = (rel, href) => {
+    const element = document.createElement("link");
+    element.rel = rel;
+    element.href = href;
+    return element;
+};
+test(() => {
+    const hints = link("", "").relList;
+    for (const token of ["dns-prefetch", "preconnect", "PREFETCH", "preload", "stylesheet"])
+        assert_true(hints.supports(token), token);
+    assert_false(hints.supports("noopener"));
+    const anchor = document.createElement("a").relList;
+    for (const token of ["noopener", "noreferrer", "opener"])
+        assert_true(anchor.supports(token), token);
+    assert_false(anchor.supports("prefetch"));
+}, "Supported link types depend on the element");
+promise_test(async t => {
+    const token = newToken(), element = link("prefetch", stash(token));
+    t.add_cleanup(() => element.remove());
+    const loaded = new Promise((resolve, reject) => { element.onload = resolve; element.onerror = reject; });
+    document.head.append(element);
+    await loaded;
+    let log = await readLog(token);
+    assert_equals(log.length, 1);
+    assert_equals(log[0].purpose, "prefetch");
+    assert_equals(await (await fetch(stash(token))).text(), "logged");
+    log = await readLog(token);
+    assert_equals(log.length, 1, "the prefetched response is used from the cache");
+}, "A prefetched resource is requested once and kept in the cache");
+promise_test(async t => {
+    const element = link("prefetch", "http://127.0.0.1:1/");
+    t.add_cleanup(() => element.remove());
+    const failed = new Promise((resolve, reject) => { element.onerror = resolve; element.onload = reject; });
+    document.head.append(element);
+    await failed;
+}, "A failed prefetch reports an error");
+promise_test(async t => {
+    const token = newToken(), anchor = document.createElement("a");
+    t.add_cleanup(() => anchor.remove());
+    anchor.href = "#pinged";
+    anchor.ping = `${stash(token)}  data:text/plain,x ${stash(token)}&second=1`;
+    document.body.append(anchor);
+    anchor.click();
+    const log = await waitForLog(token, 2);
+    assert_equals(log.length, 2);
+    for (const entry of log) {
+        assert_equals(entry.method, "POST");
+        assert_equals(entry.body, "PING");
+        assert_equals(entry.type, "text/ping");
+        assert_equals(entry.to, anchor.href);
+        assert_equals(entry.from, location.href.split("#")[0]);
+        assert_equals(entry.referrer, "");
+    }
+}, "Following a link sends its pings");
+promise_test(async t => {
+    const token = newToken(), anchor = document.createElement("a");
+    t.add_cleanup(() => anchor.remove());
+    anchor.href = "#stopped";
+    anchor.ping = stash(token);
+    anchor.onclick = event => event.preventDefault();
+    document.body.append(anchor);
+    anchor.click();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert_equals((await readLog(token)).length, 0);
+}, "A cancelled click sends no ping");
+test(() => {
+    const form = document.createElement("form"), area = document.createElement("textarea");
+    area.name = "q";
+    area.cols = 5;
+    form.append(area);
+    const sent = value => { area.value = value; return new FormData(form).get("q"); };
+    assert_equals(sent("abc defgh ijklmnop"), "abc defgh ijklmnop");
+    area.wrap = "HARD";
+    assert_equals(sent("abc defgh ijklmnop"), "abc \ndefgh\n \nijklm\nnop");
+    assert_equals(sent("ab\n\ncd"), "ab\n\ncd");
+    assert_equals(sent("\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}"), "\u{1f600}\u{1f600}\u{1f600}\u{1f600}\u{1f600}\n\u{1f600}");
+}, "Hard wrapping breaks submitted lines at the column count");
+</script>

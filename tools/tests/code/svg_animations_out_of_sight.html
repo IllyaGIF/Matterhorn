@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Animations of SVG shapes that are scrolled out of sight</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@keyframes fade { from { opacity: 1 } to { opacity: 0 } }
+@keyframes move { to { transform: translate(100px, 0) } }
+svg { display: block }
+.fade { animation: fade 4s linear infinite }
+.move { animation: move 4s linear both }
+.short { animation: move .4s linear 3 both }
+</style>
+<body>
+<div id="near"></div>
+<div style="height: 4000px"></div>
+<div id="place"></div>
+<div style="height: 4000px"></div>
+<script>
+const near = document.getElementById("near"), place = document.getElementById("place");
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const build = kind => {
+    near.innerHTML = place.innerHTML = `<svg width="200" height="200"><rect class="${kind}" width="50" height="50"/></svg>`;
+    return [near.querySelector("rect"), place.querySelector("rect")];
+};
+const opacity = shape => Number(getComputedStyle(shape).opacity);
+const left = shape => shape.getBoundingClientRect().left;
+
+promise_test(async () => {
+    const [seen, hidden] = build("fade");
+    for (let sample = 0; sample < 6; ++sample) {
+        await pause(170);
+        assert_approx_equals(opacity(hidden), opacity(seen), .02);
+    }
+    assert_less_than(opacity(hidden), .9);
+}, "The computed style follows the animation");
+
+promise_test(async () => {
+    const [seen, hidden] = build("move");
+    for (let sample = 0; sample < 6; ++sample) {
+        await pause(170);
+        assert_approx_equals(left(hidden), left(seen), 2);
+    }
+    assert_greater_than(left(hidden), 10);
+}, "The box follows the animation");
+
+promise_test(async () => {
+    const events = [];
+    const shape = build("short")[1];
+    const start = performance.now();
+    for (const name of ["animationstart", "animationiteration", "animationend"])
+        shape.addEventListener(name, () => events.push([name, performance.now() - start]));
+    await new Promise(resolve => shape.addEventListener("animationend", resolve));
+    assert_equals(events.map(event => event[0]).join(), "animationstart,animationiteration,animationiteration,animationend");
+    assert_approx_equals(events[1][1], 400, 200);
+    assert_approx_equals(events[2][1], 800, 200);
+    assert_approx_equals(events[3][1], 1200, 200);
+}, "The events arrive on time");
+
+promise_test(async () => {
+    const [seen, hidden] = build("fade");
+    await pause(600);
+    window.scrollTo(0, 3900);
+    await pause(200);
+    assert_approx_equals(opacity(hidden), opacity(seen), .02);
+    window.scrollTo(0, 0);
+}, "The animation continues where it would be after the shape scrolls into sight");
+</script>

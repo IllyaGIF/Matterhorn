@@ -1,0 +1,118 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SVG files are drawn like inline SVG</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const spaces = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
+const file = (content, attributes = 'viewBox="0 0 40 40"') => `<svg ${spaces} ${attributes}>${content}</svg>`;
+const address = text => "data:image/svg+xml," + encodeURIComponent(text);
+const load = text => new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("The image did not load"));
+    image.src = address(text);
+});
+const canvasOf = (source, width = 40, height = 40) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").drawImage(source, 0, 0, width, height);
+    return canvas;
+};
+const colorAt = (canvas, x, y) => [...canvas.getContext("2d").getImageData(x, y, 1, 1).data].join();
+const red = "255,0,0,255", lime = "0,255,0,255", none = "0,0,0,0";
+const box = (color, rest = "") => `<rect width="40" height="40" fill="${color}" ${rest}/>`;
+const picture = (() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 4;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "red";
+    context.fillRect(0, 0, 4, 4);
+    return canvas.toDataURL();
+})();
+const embedded = `<image width="40" height="40" xlink:href="${picture}"/>`;
+const cases = [
+    ["An embedded raster picture", embedded, red, red],
+    ["A clipped picture", `<clipPath id="c"><rect width="20" height="40"/></clipPath><g clip-path="url(#c)">${embedded}</g>`, red, none],
+    ["A picture clipped by a path", `<clipPath id="c"><path d="M0 0H20V40H0z"/></clipPath><g clip-path="url(#c)">${embedded}</g>`, red, none],
+    ["A masked shape", `<mask id="m"><rect width="20" height="40" fill="#fff"/></mask>${box("lime", 'mask="url(#m)"')}`, lime, none],
+    ["An embedded SVG file", `<image width="40" height="40" href="${address(file(box("lime")))}"/>`, lime, lime],
+    ["An embedded SVG file without sizes fills its place", `<image width="40" height="40" href="${address(file('<rect width="50%" height="100%" fill="red"/>', ""))}"/>`, red, none],
+    ["A style sheet", `<style>@media (max-width: 1000px) { .a { fill: lime } }</style>${box("red", 'class="a"')}`, lime, lime],
+    ["An internal reference", `<defs><rect id="r" width="20" height="40" fill="red"/></defs><use xlink:href="#r"/>`, red, none],
+    ["Dashes", `<path d="M0 20H40" stroke="red" stroke-width="40" stroke-dasharray="20"/>`, red, none],
+    ["Dashes measured by pathLength", `<path d="M0 20H40" stroke="red" stroke-width="40" pathLength="2" stroke-dasharray="1"/>`, red, none],
+];
+for (const [name, content, left, right] of cases) {
+    promise_test(async () => {
+        const canvas = canvasOf(await load(file(content)));
+        assert_equals(colorAt(canvas, 10, 20), left, "left half");
+        assert_equals(colorAt(canvas, 30, 20), right, "right half");
+    }, name);
+}
+promise_test(async () => {
+    const image = await load(file(box("lime"), 'width="24" height="12"'));
+    assert_equals(image.naturalWidth, 24);
+    assert_equals(image.naturalHeight, 12);
+    const canvas = canvasOf(image, 24, 12);
+    assert_equals(colorAt(canvas, 23, 11), lime);
+}, "Natural sizes come from width and height");
+promise_test(async () => {
+    const image = await load(file(box("lime"), 'width="24" height="24"'));
+    const canvas = canvasOf(image, 80, 80);
+    assert_equals(colorAt(canvas, 78, 78), lime);
+}, "A file without viewBox is scaled to its destination");
+promise_test(async () => {
+    const image = await load(file(box("lime"), ""));
+    const canvas = canvasOf(image, 80, 80);
+    assert_equals(image.naturalWidth, 300);
+    assert_equals(colorAt(canvas, 5, 5), lime);
+    assert_equals(colorAt(canvas, 75, 75), none);
+}, "A file without any sizes");
+promise_test(async () => {
+    const probe = `/resources/blank.html?svg-file-${Date.now()}`;
+    const outside = new URL(probe, location.href).href;
+    const image = await load(file(`<style>@import "${outside}&amp;css";</style><image width="40" height="40" href="${outside}"/><use href="${outside}#a"/>`));
+    canvasOf(image);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert_equals(performance.getEntriesByType("resource").filter(entry => entry.name.includes("svg-file-")).length, 0);
+}, "A file loads nothing from outside");
+promise_test(async () => {
+    const blob = new Blob([file(embedded, 'width="40" height="40" viewBox="0 0 40 40"')], { type: "image/svg+xml" });
+    const bitmap = await createImageBitmap(blob);
+    assert_equals(bitmap.width, 40);
+    assert_equals(colorAt(canvasOf(bitmap), 20, 20), red);
+}, "createImageBitmap reads a file from a blob");
+promise_test(async () => {
+    const image = await load(file(embedded, 'width="40" height="40" viewBox="0 0 40 40"'));
+    const bitmap = await createImageBitmap(image);
+    assert_equals(colorAt(canvasOf(bitmap), 20, 20), red);
+}, "createImageBitmap reads a file from an element");
+promise_test(async () => {
+    const image = await load(file("", 'width="40" height="40"'));
+    assert_equals(colorAt(canvasOf(image), 20, 20), none);
+}, "An empty file is transparent");
+promise_test(async () => {
+    const image = await load(file(`<g id="a"><use href="#a"/>${box("lime")}</g><mask id="m" mask="url(#m)"><use href="#m"/></mask><rect mask="url(#m)" width="4" height="4"/>`));
+    assert_equals(colorAt(canvasOf(image), 20, 20), lime);
+}, "References to themselves end");
+promise_test(async test => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl)
+        return;
+    const image = await load(file(`${embedded}<rect y="20" width="40" height="20" fill="lime"/>`, 'width="16" height="16" viewBox="0 0 40 40"'));
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    assert_equals(gl.getError(), 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    const pixel = new Uint8Array(4);
+    gl.readPixels(8, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    assert_equals(pixel.join(), red);
+    gl.readPixels(8, 14, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    assert_equals(pixel.join(), lime);
+}, "A file becomes a WebGL texture");
+</script>

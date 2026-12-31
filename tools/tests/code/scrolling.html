@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offsets, scrolling to elements and scroll events</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0 }
+.port { position: relative; overflow: auto; width: 200px; height: 100px }
+.gap { height: 900px }
+.item { width: 20px; height: 10px }
+</style>
+<body>
+<div id="log"></div>
+<div id="stage"></div>
+<script>
+const stage = document.getElementById("stage");
+const setup = (test, markup) => {
+    stage.innerHTML = markup;
+    test.add_cleanup(() => {
+        stage.innerHTML = "";
+        document.documentElement.removeAttribute("style");
+        history.replaceState(null, "", location.pathname);
+        scrollTo(0, 0);
+    });
+    return stage.firstElementChild;
+};
+const eventOf = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const top_ = element => Math.round(element.getBoundingClientRect().top);
+
+test(t => {
+    const port = setup(t, "<div class=port><div class=gap></div><div class=item></div></div>");
+    const item = port.lastElementChild;
+    assert_equals(item.offsetTop, 900);
+    port.scrollTop = 300;
+    assert_equals(port.scrollTop, 300);
+    assert_equals(item.offsetTop, 900);
+    assert_equals(item.offsetParent, port);
+}, "Offsets do not depend on the scroll position");
+
+test(t => {
+    const outer = setup(t, "<div style='transform: scale(2); width: 100px'><div class=item style='margin: 5px'></div></div>");
+    const item = outer.firstElementChild;
+    assert_equals(outer.offsetWidth, 100);
+    assert_equals(item.offsetWidth, 20);
+    assert_equals(item.offsetHeight, 10);
+    assert_equals(item.offsetLeft, 5);
+    assert_equals(item.offsetParent, outer);
+    assert_equals(item.getBoundingClientRect().width, 40);
+}, "Offsets ignore transforms");
+
+test(t => {
+    setup(t, "<div style='position: fixed'></div>");
+    assert_equals(stage.firstElementChild.offsetParent, null);
+    assert_equals(document.body.offsetParent, null);
+    assert_equals(document.body.offsetTop, 0);
+}, "Fixed elements and the body have no offset parent");
+
+promise_test(async t => {
+    setup(t, "<div class=gap></div><h2 id=chapter style='margin: 0; scroll-margin-top: 40px'>x</h2><div class=gap></div><div class=gap></div>");
+    document.documentElement.style.scrollPaddingTop = "30px";
+    location.hash = "chapter";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    assert_equals(top_(document.getElementById("chapter")), 70);
+}, "Navigating to a fragment respects scroll margins and paddings");
+
+promise_test(async t => {
+    const port = setup(t, "<div class=port><div class=gap></div><p id=inner class=item style='margin: 0'></p><div class=gap></div></div><div class=gap></div><div class=gap></div>");
+    location.hash = "inner";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    assert_equals(port.scrollTop, 900);
+}, "Navigating to a fragment scrolls inner scroll containers");
+
+test(t => {
+    const port = setup(t, "<div class=port><div class=gap></div><button style='display: block; height: 20px; margin: 0'>x</button><div class=gap></div></div>");
+    port.querySelector("button").focus();
+    assert_equals(port.scrollTop, 860);
+}, "Focusing an element hidden in a scroll container brings it to the middle");
+
+test(t => {
+    const port = setup(t, "<div class=port style='position: static'><div class=item style='position: absolute; top: 1500px'></div><div class=gap></div></div><div class=gap></div><div class=gap></div><div class=gap></div>");
+    port.firstElementChild.scrollIntoView();
+    assert_equals(port.scrollTop, 0);
+    assert_equals(top_(port.firstElementChild), 0);
+}, "Scrolling to an element skips containers that do not contain it");
+
+promise_test(async t => {
+    const port = setup(t, "<div class=port><div class=gap></div></div>");
+    const events = [];
+    for (const type of ["scroll", "scrollend"])
+        port.addEventListener(type, () => events.push(type));
+    const ended = eventOf(port, "scrollend");
+    port.scrollTop = 50;
+    await ended;
+    assert_array_equals(events, ["scroll", "scrollend"]);
+}, "An immediate scroll ends with scrollend");
+
+promise_test(async t => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width: 200px; height: 100px";
+    const markup = "<!doctype html><style>body { margin: 0 }</style><div style='height: 700px'></div><p id=z style='margin: 0'>z</p><div style='height: 700px'></div>";
+    const address = URL.createObjectURL(new Blob([markup], { type: "text/html" }));
+    t.add_cleanup(() => { frame.remove(); URL.revokeObjectURL(address); scrollTo(0, 0); });
+    frame.src = address + "#z";
+    stage.append(frame);
+    await eventOf(frame, "load");
+    await t.step_wait(() => frame.contentWindow.scrollY === 700);
+}, "A frame opens at the fragment of its address");
+
+test(() => {
+    for (const scope of [document, document.createElement("div").attachShadow({ mode: "open" })]) {
+        assert_throws_js(TypeError, () => scope.elementFromPoint());
+        assert_throws_js(TypeError, () => scope.elementFromPoint(1));
+        assert_throws_js(TypeError, () => scope.elementFromPoint(0, Infinity));
+        assert_throws_js(TypeError, () => scope.elementsFromPoint(NaN, 0));
+    }
+}, "Point queries need two finite coordinates");
+
+promise_test(async t => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = "<body>";
+    t.add_cleanup(() => frame.remove());
+    stage.append(frame);
+    await eventOf(frame, "load");
+    assert_equals(frame.contentDocument.scrollingElement, frame.contentDocument.documentElement);
+    const quirks = document.createElement("iframe");
+    t.add_cleanup(() => quirks.remove());
+    stage.append(quirks);
+    quirks.contentDocument.open();
+    quirks.contentDocument.write("<body>x");
+    quirks.contentDocument.close();
+    assert_equals(quirks.contentDocument.compatMode, "BackCompat");
+    assert_equals(quirks.contentDocument.scrollingElement, quirks.contentDocument.body);
+}, "The scrolling element is the body in quirks mode");
+</script>

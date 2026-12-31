@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Locale methods, text segmentation, text and compression streams</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const early = [new Date(2026, 11, 28).toLocaleDateString("uk", { weekday: "long" }), (21989).toLocaleString("uk"), (1.5).toLocaleString("de")];
+const collect = async stream => {
+    const chunks = [], reader = stream.getReader();
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done)
+            return chunks;
+        chunks.push(value);
+    }
+};
+const bytes = async stream => new Uint8Array(await new Response(stream).arrayBuffer());
+const through = (data, transform) => new Blob([data]).stream().pipeThrough(transform);
+test(() => {
+    assert_array_equals(early, ["понеділок", "21\u00a0989", "1,5"]);
+}, "Locale methods format before Intl is touched");
+test(() => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const inner = frame.contentWindow;
+    inner.Intl = undefined;
+    assert_equals(inner.eval("(1.5).toLocaleString('de')"), "1,5");
+    frame.remove();
+}, "Locale methods work after a page replaces Intl");
+const split = (text, granularity, locale = "en") => Array.from(new Intl.Segmenter(locale, { granularity }).segment(text), part => part.segment);
+test(() => {
+    assert_array_equals(split("e\u0301👨‍👩‍👧🇺🇦🇺🇸"), ["e\u0301", "👨‍👩‍👧", "🇺🇦", "🇺🇸"]);
+    assert_array_equals(split("It's 3.14, так!", "word"), ["It's", " ", "3.14", ",", " ", "так", "!"]);
+    assert_array_equals(split("One. Two? Три!", "sentence"), ["One. ", "Two? ", "Три!"]);
+    assert_array_equals(split("", "word"), []);
+}, "Intl.Segmenter splits text");
+test(() => {
+    const segments = new Intl.Segmenter("uk", { granularity: "word" }).segment("Привіт світ");
+    const { segment, index, input, isWordLike } = segments.containing(8);
+    assert_array_equals([segment, index, input, isWordLike], ["світ", 7, "Привіт світ", true]);
+    assert_false(segments.containing(6).isWordLike);
+    assert_equals(segments.containing(11), undefined);
+    assert_equals(segments.containing(-1), undefined);
+    assert_throws_js(TypeError, () => Intl.Segmenter("uk"));
+    assert_throws_js(RangeError, () => new Intl.Segmenter("uk", { granularity: "line" }));
+    assert_equals(new Intl.Segmenter("uk").resolvedOptions().granularity, "grapheme");
+}, "Segments are found by index");
+for (const format of ["gzip", "deflate", "deflate-raw"]) {
+    promise_test(async t => {
+        const source = Uint8Array.from({ length: 300000 }, (_, index) => index * index >> 7);
+        const packed = await bytes(through(source, new CompressionStream(format)));
+        assert_less_than(packed.length, source.length);
+        const unpacked = await bytes(through(packed, new DecompressionStream(format)));
+        assert_equals(unpacked.length, source.length);
+        assert_true(unpacked.every((value, index) => value === source[index]));
+        for (const broken of [packed.slice(0, -3), new Blob([packed, "zz"]), "not compressed", ""])
+            await promise_rejects_js(t, TypeError, bytes(through(broken, new DecompressionStream(format))));
+    }, `Compression round trip: ${format}`);
+}
+test(() => {
+    assert_throws_js(TypeError, () => new CompressionStream("lzma"));
+    assert_throws_js(TypeError, () => new CompressionStream());
+}, "Unknown compression formats are rejected");
+promise_test(async () => {
+    const transform = new TextEncoderStream(), writer = transform.writable.getWriter();
+    const read = collect(transform.readable);
+    for (const part of ["Пр", "\ud83d", "\udc4d", "", "\ud83d"])
+        writer.write(part);
+    writer.close();
+    assert_equals(new TextDecoder().decode(await bytes(new Blob(await read).stream())), "Пр👍\ufffd");
+    const input = new TextEncoder().encode("Привіт 👍");
+    const decoder = new TextDecoderStream(), output = collect(decoder.readable), feed = decoder.writable.getWriter();
+    for (const byte of input)
+        feed.write(Uint8Array.of(byte));
+    feed.close();
+    assert_equals((await output).join(""), "Привіт 👍");
+}, "Text streams keep characters that are split between chunks");
+</script>

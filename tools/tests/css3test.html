@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>css3test</title>
+<script type="module">
+import * as specifications from "/css3test/specs.js";
+
+const total = { passed: 0, count: 0 };
+const failures = {};
+const sections = {};
+
+function record(section, name, passed, value) {
+    ++total.count;
+    ++sections[section].count;
+    if (passed) {
+        ++total.passed;
+        ++sections[section].passed;
+        return;
+    }
+    ((failures[section] ??= {})[name] ??= []).push(value);
+}
+
+for (const [key, specification] of Object.entries(specifications)) {
+    const section = specification.id || key;
+    sections[section] ??= { passed: 0, count: 0 };
+    for (const [name, entry] of Object.entries(specification.properties || {})) {
+        for (const value of [entry.tests].flat())
+            record(section, name, CSS.supports(name, value), value);
+    }
+    for (const [name, entry] of Object.entries(specification.selectors || {})) {
+        for (const value of [entry.tests ?? name].flat())
+            record(section, name, CSS.supports("selector(" + value + ")"), value);
+    }
+    for (const [name, entry] of Object.entries(specification.values || {})) {
+        const property = [entry.properties || specification.values.properties || []].flat()[0];
+        if (!property || !entry.tests)
+            continue;
+        for (const value of [entry.tests].flat())
+            record(section, name, CSS.supports(property, value), value);
+    }
+}
+console.log("MH-SCORE " + JSON.stringify([location.href, { score: total.passed, maximum: total.count, sections, failures }]));
+</script>

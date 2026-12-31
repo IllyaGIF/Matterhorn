@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Message ports between windows of different origins</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const other = new URL("support/port_peer.html", location);
+other.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const openPeer = async t => {
+    const frame = document.createElement("iframe");
+    const ready = new Promise(resolve => addEventListener("message", event => event.source === frame.contentWindow && resolve()));
+    frame.src = other;
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    await ready;
+    return frame.contentWindow;
+};
+const next = port => new Promise(resolve => port.onmessage = resolve);
+promise_test(async t => {
+    const peer = await openPeer(t);
+    const { port1, port2 } = new MessageChannel();
+    port1.postMessage("early");
+    peer.postMessage({ port: 1 }, "*", [port2]);
+    assert_throws_dom("DataCloneError", () => peer.postMessage(0, "*", [port2]));
+    const answer = (await next(port1)).data;
+    assert_equals(answer[0].port, 1);
+    assert_equals(answer[1], location.origin);
+    assert_true(answer[2]);
+    assert_equals((await next(port1)).data, "early");
+}, "A port reaches a window of another origin and keeps its queue");
+promise_test(async t => {
+    const peer = await openPeer(t);
+    const { port1, port2 } = new MessageChannel();
+    peer.postMessage("", "*", [port2]);
+    await next(port1);
+    const received = [];
+    const finished = new Promise(resolve => port1.onmessage = ({ data }) => {
+        received.push(data);
+        if (received.length === 300)
+            resolve();
+    });
+    for (let index = 0; index < 300; ++index)
+        port1.postMessage(index);
+    await finished;
+    assert_array_equals(received, Array.from({ length: 300 }, (_, index) => index));
+    const bytes = new Uint8Array(3 << 20).fill(7);
+    port1.postMessage({ bytes, blob: new Blob(["blob"]), map: new Map([[1, new Date(5)]]) }, [bytes.buffer]);
+    const { data } = await next(port1);
+    assert_equals(bytes.length, 0);
+    assert_equals(data.bytes.length, 3 << 20);
+    assert_equals(data.bytes[100], 7);
+    assert_equals(await data.blob.text(), "blob");
+    assert_equals(data.map.get(1).getTime(), 5);
+    assert_true(data.map instanceof Map);
+}, "Messages keep their order and data");
+promise_test(async t => {
+    const peer = await openPeer(t);
+    const { port1, port2 } = new MessageChannel();
+    peer.postMessage("channel", "*", [port2]);
+    const { data, ports } = await next(port1);
+    assert_equals(data, "own");
+    ports[0].postMessage(41);
+    assert_equals((await next(ports[0])).data, 42);
+    const second = new MessageChannel();
+    port1.postMessage("take", [second.port2]);
+    assert_equals((await next(second.port1)).data, "through");
+}, "Ports travel both ways, also through other ports");
+promise_test(async t => {
+    const peer = await openPeer(t);
+    const { port1, port2 } = new MessageChannel();
+    peer.postMessage("", "*", [port2]);
+    await next(port1);
+    for (let index = 0; index < 5; ++index) {
+        port1.postMessage({ index, list: [index] });
+        await next(port1);
+    }
+    port1.postMessage("leaks");
+    assert_equals((await next(port1)).data, 0);
+}, "Objects of one origin are not handed to the other");
+promise_test(async t => {
+    const peer = await openPeer(t);
+    const { port1, port2 } = new MessageChannel();
+    peer.postMessage("", "https://matterhorn.invalid", [port2]);
+    let received = false;
+    port1.onmessage = () => received = true;
+    port1.postMessage("x");
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert_false(received);
+}, "A port sent to the wrong origin is lost");
+</script>

@@ -1,0 +1,111 @@
+<!doctype html>
+<title>Subtitles and tracks</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+video { width: 320px; height: 180px }
+::cue { color: rgb(1, 2, 3) }
+</style>
+<body>
+<script>
+const source = `WEBVTT
+
+STYLE
+::cue(b) { color: lime }
+
+REGION
+id:low width:50% lines:2 scroll:up
+
+first
+00:00.200 --> 00:00.600 line:0 position:25% align:start size:50%
+<v Anna>Hello &amp; <b>welcome</b>
+
+00:00.500 --> 00:01.000 region:low
+Second`;
+const file = text => "data:text/vtt," + encodeURIComponent(text);
+const listen = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const makeTrack = (attributes, text = source) => {
+    const track = document.createElement("track");
+    for (const name in attributes)
+        track.setAttribute(name, attributes[name]);
+    track.src = file(text);
+    return track;
+};
+
+promise_test(async () => {
+    const video = document.createElement("video"), track = makeTrack({ default: "", kind: "captions", srclang: "en", label: "English" });
+    video.append(track);
+    await listen(track, "load");
+    const list = video.textTracks[0];
+    assert_equals(list.mode, "showing");
+    assert_array_equals([list.kind, list.language, list.label], ["captions", "en", "English"]);
+    assert_equals(list.cues.length, 2);
+    const [first, second] = list.cues;
+    assert_array_equals([first.id, first.startTime, first.endTime, first.line, first.snapToLines, first.position, first.align, first.size],
+        ["first", .2, .6, 0, true, 25, "start", 50]);
+    assert_equals(second.region.lines, 2);
+    assert_equals(second.region.scroll, "up");
+    const markup = first.getCueAsHTML();
+    assert_equals(markup.textContent, "Hello & welcome");
+    assert_equals(markup.firstChild.title, "Anna");
+    assert_equals(markup.querySelector("b").textContent, "welcome");
+}, "A track element loads WebVTT into a detached video");
+
+promise_test(async () => {
+    const video = document.createElement("video"), events = [];
+    video.textTracks.onaddtrack = event => events.push(["add", event.track.label]);
+    video.textTracks.onremovetrack = event => events.push(["remove", event.track.label]);
+    video.textTracks.onchange = () => events.push(["change"]);
+    const track = video.addTextTrack("subtitles", "Script", "de"), cue = new VTTCue(0, 1, "text");
+    assert_equals(track.mode, "hidden");
+    track.addCue(cue);
+    assert_equals(track.cues[0], cue);
+    track.mode = "showing";
+    track.removeCue(cue);
+    assert_equals(track.cues.length, 0);
+    assert_throws_dom("NotFoundError", () => track.removeCue(cue));
+    video.removeTextTrack(track);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert_equals(JSON.stringify(events), '[["add","Script"],["change"],["remove","Script"]]');
+}, "Script tracks report their list events");
+
+promise_test(async () => {
+    const track = makeTrack({ default: "" }, "not a caption file");
+    document.createElement("video").append(track);
+    await listen(track, "error");
+    assert_equals(track.readyState, HTMLTrackElement.ERROR);
+}, "A file without the WebVTT signature is refused");
+
+promise_test(async t => {
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media virtual"]));
+    const video = document.createElement("video"), track = makeTrack({ default: "" });
+    t.add_cleanup(() => video.remove());
+    for (let attempt = 0; !video.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    video.append(track);
+    document.body.append(video);
+    await listen(track, "load");
+    const events = [];
+    for (const [index, cue] of Array.from(track.track.cues).entries()) {
+        cue.onenter = () => events.push(index + "+");
+        cue.onexit = () => events.push(index + "-");
+    }
+    video.src = "/media/test.mp4";
+    video.muted = true;
+    video.load();
+    await listen(video, "loadedmetadata");
+    assert_equals(track.track.activeCues.length, 0);
+    assert_equals(video.videoTracks.length, 1);
+    assert_true(video.videoTracks[0].selected);
+    assert_equals(video.audioTracks.length, 1);
+    video.audioTracks[0].enabled = false;
+    await listen(video.audioTracks, "change");
+    assert_false(video.audioTracks[0].enabled);
+    await video.play();
+    while (events.length < 4)
+        await new Promise(resolve => setTimeout(resolve, 20));
+    assert_array_equals(events, ["0+", "1+", "0-", "1-"]);
+    assert_equals(video.shadowRoot, null);
+    assert_equals(video.childNodes.length, 1);
+}, "Cues follow playback and player tracks are listed");
+</script>

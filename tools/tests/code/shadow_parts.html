@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Parts of shadow trees</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+#plain::part(label) { color: rgb(1, 1, 1); }
+#plain::part(label):hover { color: rgb(9, 9, 9); }
+#plain::part(label big) { margin-left: 7px; }
+#plain::part(label)::before { content: "x"; color: rgb(2, 2, 2); }
+#plain::part(inline) { color: rgb(3, 3, 3); }
+#plain::part(firm) { color: rgb(4, 4, 4); }
+#plain::part(box):checked { margin-left: 11px; }
+.on::part(label) { padding-left: 13px; }
+#outer::part(renamed) { color: rgb(5, 5, 5); }
+#outer::part(deep) { margin-left: 17px; }
+#outer::part(hidden) { margin-left: 99px; }
+#plain::part(label).wrong, #marker { color: rgb(200, 0, 0); }
+</style>
+<body>
+<div id="marker"></div>
+<div id="plain"></div>
+<div id="outer"></div>
+<script>
+const style = (element, pseudo) => getComputedStyle(element, pseudo);
+const plain = document.getElementById("plain").attachShadow({ mode: "open" });
+plain.innerHTML = `<style>
+    span { color: rgb(50, 50, 50); }
+    #firm { color: rgb(6, 6, 6) !important; }
+    :host::part(own) { color: rgb(7, 7, 7); }
+    ::part(own) { margin-left: 99px; }
+    </style>
+    <span id="label" part="label"></span><span id="both" part="big  label"></span><span id="inline" part="inline" style="color: rgb(51, 51, 51)"></span>
+    <span id="firm" part="firm"></span><span id="own" part="own"></span><span id="other"></span><input id="box" type="checkbox" part="box">`;
+const outer = document.getElementById("outer").attachShadow({ mode: "open" });
+outer.innerHTML = `<div id="middle" exportparts="label: renamed, deep, : , a:b:c"></div>`;
+const inner = outer.getElementById("middle").attachShadow({ mode: "open" });
+inner.innerHTML = `<style>i { color: rgb(60, 60, 60); }</style><i id="label" part="label"></i><i id="deep" part="deep"></i><i id="hidden" part="hidden"></i>`;
+const part = name => plain.getElementById(name);
+
+test(() => {
+    assert_equals(style(part("label")).color, "rgb(1, 1, 1)");
+    assert_equals(style(part("other")).color, "rgb(50, 50, 50)");
+}, "A rule outside the tree styles the part and nothing else");
+test(() => {
+    assert_equals(style(part("label")).marginLeft, "0px");
+    assert_equals(style(part("both")).marginLeft, "7px");
+}, "Every listed name is required");
+test(() => {
+    assert_equals(style(part("label"), "::before").color, "rgb(2, 2, 2)");
+    assert_equals(style(part("label"), "::before").content, '"x"');
+}, "A pseudo-element of a part");
+test(() => {
+    assert_equals(style(part("inline")).color, "rgb(3, 3, 3)");
+    assert_equals(style(part("firm")).color, "rgb(6, 6, 6)");
+}, "The outer tree wins over inline styles and loses to important rules inside");
+test(() => {
+    assert_equals(style(part("own")).color, "rgb(7, 7, 7)");
+    assert_equals(style(part("own")).marginLeft, "0px");
+}, "A tree reaches its own parts through its host only");
+test(() => {
+    assert_equals(style(inner.getElementById("label")).color, "rgb(5, 5, 5)");
+    assert_equals(style(inner.getElementById("deep")).marginLeft, "17px");
+    assert_equals(style(inner.getElementById("hidden")).marginLeft, "0px");
+}, "Parts of inner trees are reached when they are exported");
+test(() => {
+    const middle = outer.getElementById("middle");
+    middle.setAttribute("exportparts", "hidden");
+    assert_equals(style(inner.getElementById("label")).color, "rgb(60, 60, 60)");
+    assert_equals(style(inner.getElementById("hidden")).marginLeft, "99px");
+}, "A change of the exported names");
+test(() => {
+    part("other").setAttribute("part", "label");
+    assert_equals(style(part("other")).color, "rgb(1, 1, 1)");
+    part("other").part.remove("label");
+    assert_equals(style(part("other")).color, "rgb(50, 50, 50)");
+}, "A change of the part names");
+test(() => {
+    assert_equals(style(part("label")).paddingLeft, "0px");
+    document.getElementById("plain").classList.add("on");
+    assert_equals(style(part("label")).paddingLeft, "13px");
+}, "A change of the host");
+test(() => {
+    assert_equals(style(part("box")).marginLeft === "11px", false);
+    part("box").checked = true;
+    assert_equals(style(part("box")).marginLeft, "11px");
+}, "A change of the state of a part");
+test(() => {
+    const sheet = document.createElement("style");
+    sheet.textContent = "#outer::part(hidden) { color: rgb(8, 8, 8); }";
+    document.head.append(sheet);
+    assert_equals(style(inner.getElementById("hidden")).color, "rgb(8, 8, 8)");
+    sheet.remove();
+    assert_equals(style(inner.getElementById("hidden")).color, "rgb(60, 60, 60)");
+}, "A sheet that is added and removed");
+test(() => {
+    assert_not_equals(style(document.getElementById("marker")).color, "rgb(200, 0, 0)");
+    for (const selector of ["::part()", "::part(a, b)", "::part(a)::part(b)", "::part(a) b", "::part(a):first-child", "::part(a):not(:empty)", "::part(a)[b]"])
+        assert_false(CSS.supports(`selector(${selector})`), selector);
+    for (const selector of ["::part(a)", "a::part(b c):hover", "::part(a):not(:hover)", "::part(a)::after"])
+        assert_true(CSS.supports(`selector(${selector})`), selector);
+    assert_false(part("label").matches("::part(label)"));
+}, "What may follow a part");
+</script>

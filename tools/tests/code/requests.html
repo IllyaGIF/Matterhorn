@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>XMLHttpRequest and FileReader</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const send = (client, body) => new Promise(resolve => { client.onloadend = resolve; client.send(body); });
+
+promise_test(async () => {
+    const client = new XMLHttpRequest();
+    const events = [];
+    for (const type of ["loadstart", "progress", "load", "loadend"])
+        client.addEventListener(type, () => events.push(type));
+    client.onreadystatechange = () => events.push(client.readyState);
+    client.open("GET", "data:text/plain,text");
+    await send(client);
+    assert_array_equals(events, [1, "loadstart", 2, 3, "progress", 4, "load", "loadend"]);
+    assert_equals(client.responseText, "text");
+}, "A request reports its events in order");
+
+promise_test(async () => {
+    const client = new XMLHttpRequest();
+    client.open("GET", "unknown-scheme://host/");
+    const failed = new Promise(resolve => { client.onerror = () => resolve(client.readyState); });
+    let returned = false;
+    client.onloadend = () => assert_true(returned);
+    client.send();
+    returned = true;
+    assert_equals(await failed, 4);
+}, "A failure is reported after send returns");
+
+promise_test(async () => {
+    const client = new XMLHttpRequest();
+    client.open("GET", "data:text/xml,<?xml version='1.0' encoding='windows-1251'?><a>%CF</a>");
+    await send(client);
+    assert_true(client.responseText.endsWith("<a>\u041f</a>"));
+}, "The text of an XML response uses its declared encoding");
+
+test(() => {
+    const client = new XMLHttpRequest();
+    client.open("GET", "/");
+    assert_throws_dom("SyntaxError", () => client.setRequestHeader("a b", "c"));
+    client.setRequestHeader("Cookie", "a=b");
+    client.abort();
+    assert_equals(client.readyState, 1);
+    assert_throws_dom("SyntaxError", () => client.open("G T", "/"));
+    assert_throws_dom("SecurityError", () => client.open("TRACE", "/"));
+}, "Invalid arguments throw");
+
+promise_test(async () => {
+    const read = (method, blob, ...rest) => new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader[method](blob, ...rest);
+        assert_equals(reader.readyState, 1);
+        assert_throws_dom("InvalidStateError", () => reader[method](blob, ...rest));
+    });
+    const bytes = new Blob([new Uint8Array([0xcf])]);
+    assert_equals(await read("readAsText", bytes, "windows-1251"), "\u041f");
+    assert_equals(await read("readAsText", bytes, "windows-1252"), "\u00cf");
+    assert_equals(await read("readAsDataURL", new Blob(["a"])), "data:application/octet-stream;base64,YQ==");
+    assert_equals(await new Response(new Blob(["ab"]).stream()).text(), "ab");
+}, "Files are read in every form");
+test(() => {
+    for (const body of ["text", new Blob(["{}"], { type: "application/json" }), new URLSearchParams("a=1"), new Uint8Array(2), new FormData(), undefined, null])
+        assert_true(navigator.sendBeacon("support/blank.html", body));
+    assert_false(navigator.sendBeacon("support/blank.html", "x".repeat(70000)));
+    assert_throws_js(TypeError, () => navigator.sendBeacon("data:,x", "x"));
+    assert_throws_js(TypeError, () => navigator.sendBeacon("http://:x", "x"));
+}, "Beacons accept every body and only web addresses");
+</script>

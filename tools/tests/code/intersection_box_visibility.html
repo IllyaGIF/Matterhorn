@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Intersection observer and unrendered targets</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+.box { width: 100px; height: 100px }
+</style>
+<body>
+<script>
+const firstEntry = (target, options) => new Promise(resolve => {
+    const observer = new IntersectionObserver(entries => { observer.disconnect(); resolve(entries[0]); }, options);
+    observer.observe(target);
+});
+const make = (css, atTop) => {
+    const element = document.createElement("div");
+    element.className = "box";
+    element.style.cssText += css;
+    if (atTop)
+        document.body.insertBefore(element, document.body.firstChild);
+    else
+        document.body.appendChild(element);
+    return element;
+};
+
+promise_test(async () => {
+    const entry = await firstEntry(make("display:none"));
+    assert_false(entry.isIntersecting, "isIntersecting");
+    assert_equals(entry.intersectionRatio, 0, "ratio");
+    assert_equals(entry.intersectionRect.width, 0, "rect width");
+    assert_equals(entry.intersectionRect.height, 0, "rect height");
+}, "a display:none target does not intersect");
+
+promise_test(async () => {
+    const entry = await firstEntry(make("position:absolute;top:40000px"));
+    assert_false(entry.isIntersecting, "off-screen target must not intersect on the first notification");
+}, "an off-screen target is not intersecting on the first callback");
+
+promise_test(async () => {
+    const entry = await firstEntry(make("height:0", true));
+    assert_true(entry.isIntersecting, "a rendered zero-height target inside the viewport still intersects");
+    assert_equals(entry.intersectionRatio, 1, "ratio of a zero-area target is 1");
+}, "a rendered zero-height target inside the root still intersects");
+
+promise_test(async () => {
+    const entry = await firstEntry(make("width:100px;height:100px"));
+    assert_true(entry.isIntersecting, "a visible target intersects");
+}, "a visible target intersects");
+
+test(() => {
+    assert_true("IntersectionObserverEntry" in window, "constructor on window");
+    assert_true("isIntersecting" in window.IntersectionObserverEntry.prototype, "isIntersecting on prototype");
+    assert_true("intersectionRatio" in window.IntersectionObserverEntry.prototype, "intersectionRatio on prototype");
+}, "IntersectionObserverEntry exposes its interface on the prototype");
+</script>
+</body>

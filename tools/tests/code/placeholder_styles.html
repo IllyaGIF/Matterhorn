@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styles of placeholder text</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+#styled::placeholder { color: rgb(1, 2, 3); opacity: .5; font-size: 30px }
+#prefixed::-webkit-input-placeholder { color: rgb(4, 5, 6) }
+#changed.on::placeholder { color: transparent }
+</style>
+<body>
+<input id=plain placeholder=text><input id=styled placeholder=text><input id=prefixed placeholder=text><textarea id=changed placeholder=text></textarea>
+<script>
+const placeholder = id => getComputedStyle(document.getElementById(id), "::placeholder");
+test(() => assert_equals(placeholder("plain").color, "rgb(117, 117, 117)"), "Default colour");
+test(() => {
+    assert_equals(placeholder("styled").color, "rgb(1, 2, 3)");
+    assert_equals(placeholder("styled").opacity, "0.5");
+    assert_equals(placeholder("styled").fontSize, "30px");
+}, "Author styles");
+test(() => assert_equals(placeholder("prefixed").color, "rgb(4, 5, 6)"), "Prefixed name");
+test(() => {
+    const control = document.getElementById("changed"), initial = placeholder("changed").color;
+    control.className = "on";
+    assert_equals(placeholder("changed").color, "rgba(0, 0, 0, 0)");
+    control.className = "";
+    assert_equals(placeholder("changed").color, initial);
+}, "The state of the control");
+</script>

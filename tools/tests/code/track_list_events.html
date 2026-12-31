@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Events of track lists</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const listen = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+promise_test(async () => {
+    const list = document.createElement("video").textTracks, added = listen(list, "addtrack");
+    list.addEventListener("addtrack", event => assert_equals(event.target, list));
+    const count = [];
+    const removed = () => count.push(1);
+    list.addEventListener("addtrack", removed);
+    list.removeEventListener("addtrack", removed);
+    const video = document.createElement("video"), other = [];
+    video.textTracks.addEventListener("addtrack", () => other.push(1));
+    list.dispatchEvent(new Event("custom"));
+    list.onaddtrack = event => count.push(event.type);
+    list.dispatchEvent(new TrackEvent("addtrack"));
+    await added;
+    assert_array_equals(count, ["addtrack"]);
+    assert_array_equals(other, []);
+    list.onaddtrack = null;
+    assert_equals(list.onaddtrack, null);
+}, "Text track lists take listeners");
+promise_test(async () => {
+    const video = document.createElement("video"), change = listen(video.textTracks, "change");
+    const track = video.addTextTrack("captions", "Captions", "en");
+    track.mode = "showing";
+    assert_equals((await change).target, video.textTracks);
+}, "Showing a track reaches the listeners of its list");
+test(() => {
+    const video = document.createElement("video");
+    for (const list of [video.audioTracks, video.videoTracks]) {
+        let calls = 0;
+        list.addEventListener("change", () => ++calls);
+        list.dispatchEvent(new Event("change"));
+        assert_equals(calls, 1);
+    }
+}, "Audio and video track lists take listeners");
+</script>

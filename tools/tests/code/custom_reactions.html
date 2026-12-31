@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Custom element reactions, slots and adopted sheets</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="holder"></div>
+<script>
+setup({ allow_uncaught_exception: true });
+const log = [];
+const take = () => log.splice(0).join(" ");
+let react = null;
+customElements.define("x-log", class extends HTMLElement {
+    static observedAttributes = ["a", "b"];
+    connectedCallback() { log.push(`+${this.id}`); react?.("connected", this); }
+    disconnectedCallback() { log.push(`-${this.id}`); react?.("disconnected", this); }
+    attributeChangedCallback(name, old, value, namespace) {
+        log.push(`${this.id}.${name}:${old}>${value}${namespace === null ? "" : `@${namespace}`}`);
+        react?.("attribute", this, name, value);
+    }
+});
+const make = id => {
+    const element = document.createElement("x-log");
+    element.id = id;
+    return element;
+};
+const clean = () => {
+    react = null;
+    holder.replaceChildren();
+    log.length = 0;
+};
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), two = make("two"), three = make("three");
+    one.append(two);
+    const fragment = document.createDocumentFragment();
+    fragment.append(one, three);
+    holder.append(fragment);
+    assert_equals(take(), "+one +two +three");
+    holder.insertBefore(three, one);
+    assert_equals(take(), "-three +three");
+    holder.replaceChildren(two);
+    assert_equals(take(), "-three -one -two +two");
+    holder.textContent = "";
+    assert_equals(take(), "-two");
+}, "Insertions and removals call back in tree order");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one");
+    one.setAttribute("a", "1");
+    one.setAttribute("c", "1");
+    one.setAttribute("a", "1");
+    one.setAttributeNS("urn:x", "p:b", "2");
+    one.removeAttribute("a");
+    one.toggleAttribute("b");
+    assert_equals(take(), "one.a:null>1 one.a:1>1 one.b:null>2@urn:x one.a:1>null one.b:null>");
+}, "Attribute reactions name the old value and the namespace");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), box = document.createElement("div"), detached = document.createElement("div");
+    box.append("text", one);
+    detached.appendChild(box);
+    assert_equals(take(), "");
+    react = (kind, element) => log.push(`${element.isConnected}${holder.contains(element)}${element.parentNode === box}`);
+    assert_equals(holder.appendChild(detached), detached);
+    assert_equals(take(), "+one truetruetrue");
+    assert_equals(holder.removeChild(detached), detached);
+    assert_equals(take(), "-one falsefalsetrue");
+    holder.insertBefore(detached, null);
+    detached.remove();
+    detached.remove();
+    assert_equals(take(), "+one truetruetrue -one falsefalsetrue");
+    react = kind => { if (kind === "connected") box.remove(); };
+    holder.append(box);
+    assert_equals(take() + box.parentNode, "+one -onenull");
+    react = kind => { if (kind === "disconnected") holder.append(box); };
+    holder.append(box);
+    box.remove();
+    assert_equals(take(), "+one -one +one");
+    react = null;
+    assert_throws_dom("HierarchyRequestError", () => one.appendChild(box));
+    assert_throws_dom("NotFoundError", () => holder.insertBefore(box, detached));
+    assert_equals(take(), "");
+}, "One custom element inside a plain subtree connects and disconnects like any other");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), box = document.createElement("div"), script = document.createElement("script");
+    self.reactionLog = log;
+    self.reactionTarget = one;
+    script.textContent = "reactionLog.push('script'); reactionTarget.setAttribute('a', '1'); reactionLog.push('end');";
+    box.append(one, script);
+    holder.append(box);
+    assert_equals(take(), "script end +one one.a:null>1");
+    const host = document.createElement("div"), inner = make("inner");
+    host.attachShadow({ mode: "closed" }).append(inner);
+    holder.append(host);
+    host.remove();
+    assert_equals(take(), "+inner -inner");
+    const unknown = document.createElement("u-later");
+    holder.append(unknown);
+    unknown.remove();
+    let connections = 0;
+    customElements.define("u-later", class extends HTMLElement { connectedCallback() { ++connections; } });
+    holder.append(unknown);
+    assert_equals(connections, 1);
+    unknown.remove();
+    holder.append(unknown);
+    assert_equals(connections, 2);
+}, "Scripts, shadow trees and late definitions keep their order");
+
+test(t => {
+    t.add_cleanup(clean);
+    const seen = [];
+    customElements.define("g-given", class extends HTMLElement {
+        static observedAttributes = ["b", "a", "href", "viewBox", "class"];
+        constructor() {
+            super();
+            seen.push(`new ${this.getAttributeNames().join(" ")}`);
+            if (this.hasAttribute("change")) {
+                this.setAttribute("a", "changed");
+                this.removeAttribute("b");
+            }
+        }
+        attributeChangedCallback(...change) { seen.push(change.map(String).join("/")); }
+        connectedCallback() { seen.push(`connected ${this.isConnected}`); }
+    });
+    const box = document.createElement("div");
+    holder.append(box);
+    box.innerHTML = "<g-given A=1 c=2 b='' class='x y'></g-given><p><g-given></g-given></p>";
+    assert_equals(seen.splice(0).join(), "new a c b class,a/null/1/null,b/null//null,class/null/x y/null,connected true,new ,connected true");
+    box.innerHTML = "<g-given a=1 b=2 change></g-given>";
+    assert_equals(seen.splice(0).join(), "new a b change,a/null/1/null,b/null/2/null,connected true");
+    const template = document.createElement("template");
+    template.innerHTML = "<g-given></g-given>";
+    const inert = template.content.firstChild;
+    inert.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "#x");
+    inert.setAttributeNS("urn:v", "viewBox", "1");
+    inert.setAttributeNS("urn:v", "other", "1");
+    holder.append(document.importNode(template.content, true));
+    assert_equals(seen.splice(0).join(), "new xlink:href viewBox other,href/null/#x/http://www.w3.org/1999/xlink,viewBox/null/1/urn:v,connected true");
+    customElements.define("g-button", class extends HTMLButtonElement {
+        static observedAttributes = ["is"];
+        attributeChangedCallback(name, old, value) { seen.push(`${name} ${value}`); }
+    }, { extends: "button" });
+    box.innerHTML = "<button is=g-button></button><button is=g-given></button><g-button></g-button>";
+    assert_equals(seen.splice(0).join(), "is g-button");
+    assert_equals(box.children[1].constructor, HTMLButtonElement);
+    assert_equals(box.children[2].constructor, HTMLElement);
+}, "Upgrades report the observed attributes they found before the constructor ran");
+
+const otherDocuments = {
+    "createHTMLDocument": () => document.implementation.createHTMLDocument("").body,
+    "an XML document": () => document.implementation.createDocument("http://www.w3.org/1999/xhtml", "html", null).documentElement,
+    "new Document": () => new Document().appendChild(document.createElement("html")),
+    "a cloned document": () => document.implementation.createHTMLDocument("").cloneNode(true).body,
+    "DOMParser": () => new DOMParser().parseFromString("<p>", "text/html").body,
+    "a shadow tree of another document": () => {
+        const host = document.implementation.createHTMLDocument("").body.appendChild(document.createElement("div"));
+        return host.attachShadow({ mode: "open" });
+    },
+};
+for (const [name, open] of Object.entries(otherDocuments)) {
+    test(t => {
+        t.add_cleanup(clean);
+        const parent = open(), one = make("one"), two = make("two"), box = document.createElement("div");
+        assert_true(parent.isConnected);
+        parent.appendChild(one);
+        assert_equals(take(), "+one");
+        parent.removeChild(one);
+        assert_equals(take(), "-one");
+        parent.append(one);
+        one.remove();
+        assert_equals(take(), "+one -one");
+        parent.insertBefore(one, null);
+        one.replaceWith(two);
+        assert_equals(take(), "+one -one +two");
+        box.append(one);
+        parent.append(box);
+        parent.insertBefore(box, two);
+        parent.replaceChildren();
+        assert_equals(take(), "+one -one +one -one -two");
+        parent.append(one);
+        holder.append(one);
+        assert_equals(take(), "+one -one +one");
+        parent.append(one);
+        assert_equals(take(), "-one +one");
+    }, `Custom elements connect and disconnect in ${name}`);
+}
+
+test(t => {
+    t.add_cleanup(clean);
+    const template = document.createElement("template"), inner = make("inner");
+    holder.append(template);
+    template.content.append(inner);
+    assert_false(inner.isConnected);
+    inner.remove();
+    document.createDocumentFragment().append(inner);
+    assert_equals(take(), "");
+    template.content.append(inner);
+    holder.append(template.content);
+    assert_equals(take(), "+inner");
+}, "The content of a template does not connect custom elements");
+
+test(t => {
+    t.add_cleanup(clean);
+    const reads = [];
+    const watch = target => new Proxy(target, { get(object, key, receiver) { reads.push(String(key)); return Reflect.get(object, key, receiver); } });
+    const count = () => reads.splice(0).filter(key => key === "prototype").length;
+    class Read extends HTMLElement { }
+    const Watched = watch(Read);
+    customElements.define("p-read", Watched);
+    assert_equals(count(), 1, "define");
+    new Watched();
+    assert_equals(count(), 1, "new");
+    Reflect.construct(Read, [], Watched);
+    assert_equals(count(), 1, "Reflect.construct");
+    Reflect.construct(HTMLElement, [], Watched);
+    assert_equals(count(), 1, "without inheritance");
+    assert_true(document.createElement("p-read") instanceof Read);
+    assert_equals(count(), 1, "createElement");
+}, "The prototype of the class is read once");
+
+test(t => {
+    t.add_cleanup(clean);
+    const errors = [];
+    const listener = event => { errors.push(event.error.name); event.preventDefault(); };
+    addEventListener("error", listener);
+    t.add_cleanup(() => removeEventListener("error", listener));
+    const bodies = {
+        "c-attribute"() { this.setAttribute("a", "1"); },
+        "c-child"() { this.append("x"); },
+        "c-parent"() { document.createElement("div").append(this); },
+        "c-document"() { document.implementation.createHTMLDocument("").adoptNode(this); },
+        "c-throws"() { throw new RangeError("no"); },
+        "c-other"() { return document.createElement("p"); },
+        "c-shadow"() { this.attachShadow({ mode: "open" }).append("x"); },
+        "c-undone"() { this.setAttribute("a", "1"); this.append("x"); this.removeAttribute("a"); this.textContent = ""; },
+    };
+    const results = [];
+    for (const [name, body] of Object.entries(bodies)) {
+        const cls = class extends HTMLElement { constructor() { super(); return body.call(this); } };
+        customElements.define(name, cls);
+        const element = document.createElement(name);
+        results.push(`${name} ${element instanceof cls} ${element instanceof HTMLUnknownElement} ${element.localName} ${element.matches(":defined")}`);
+    }
+    assert_equals(results.join(), "c-attribute false true c-attribute false,c-child false true c-child false,c-parent false true c-parent false,"
+        + "c-document false true c-document false,c-throws false true c-throws false,c-other false true c-other false,"
+        + "c-shadow true false c-shadow true,c-undone true false c-undone true");
+    assert_equals(errors.join(), "NotSupportedError,NotSupportedError,NotSupportedError,NotSupportedError,RangeError,TypeError");
+    class Upper extends HTMLElement { }
+    customElements.define("c-upper", Upper);
+    assert_true(document.createElement("C-Upper") instanceof Upper);
+    assert_true(document.createElement({ toString: () => "c-upper" }) instanceof Upper);
+    assert_true(new Upper().matches(":defined"));
+    assert_false(document.implementation.createHTMLDocument("").createElement("c-upper") instanceof Upper);
+    customElements.define("c-article", class extends HTMLElement { }, { extends: "article" });
+    assert_equals(document.createElement("c-article").constructor, HTMLElement);
+    assert_equals(document.createElement("article", { is: "c-article" }).constructor, customElements.get("c-article"));
+}, "createElement refuses elements that their constructor changed");
+
+promise_test(async t => {
+    t.add_cleanup(clean);
+    const seen = [];
+    customElements.define("s-plain", class extends HTMLElement {
+        static observedAttributes = ["title"];
+        attributeChangedCallback(name) { seen.push(name); }
+        connectedCallback() { this.style.width = "10px"; this.title = "t"; seen.push(`width ${this.style.width} ${getComputedStyle(this).display}`); }
+    });
+    const plain = document.createElement("s-plain");
+    plain.style.display = "block";
+    holder.append(plain);
+    assert_equals(seen.splice(0).join(), "title,width 10px block");
+    assert_equals(plain.getAttribute("style"), "display: block; width: 10px;");
+
+    customElements.define("s-styled", class extends HTMLElement {
+        static observedAttributes = ["style"];
+        attributeChangedCallback(name, old, value) {
+            seen.push(`${old}>${value}`);
+            if (value === "width: 1px;")
+                this.style.width = "2px";
+        }
+        connectedCallback() { this.style.height = "5px"; seen.push("connected"); }
+    });
+    const styled = document.createElement("s-styled");
+    styled.style.color = "red";
+    styled.style.color = "red";
+    styled.style.setProperty("color", "blue");
+    styled.style.cssText = "";
+    styled.style.width = "1px";
+    assert_equals(seen.splice(0).join(), "null>color: red;,color: red;>color: blue;,color: blue;>,>width: 1px;,width: 1px;>width: 2px;");
+    holder.append(styled);
+    assert_equals(seen.splice(0).join(), "width: 2px;>width: 2px; height: 5px;,connected");
+    styled.style.display = "block";
+    assert_equals(getComputedStyle(styled).width, "2px");
+    seen.length = 0;
+
+    const records = [];
+    const observer = new MutationObserver(list => records.push(...list.map(record => `${record.type} ${record.attributeName} ${record.oldValue}`)));
+    observer.observe(holder, { attributes: true, childList: true, subtree: true, attributeOldValue: true });
+    t.add_cleanup(() => observer.disconnect());
+    plain.style.width = "11px";
+    styled.style.width = "3px";
+    styled.remove();
+    styled.style.height = "6px";
+    holder.append(styled);
+    await Promise.resolve();
+    assert_equals(records.join(), "attributes style display: block; width: 10px;,attributes style width: 2px; height: 5px; display: block;,"
+        + "childList null null,attributes style width: 3px; height: 5px; display: block;,childList null null,attributes style width: 3px; height: 6px; display: block;");
+    assert_equals(seen.join(), "width: 2px; height: 5px; display: block;>width: 3px; height: 5px; display: block;,"
+        + "width: 3px; height: 5px; display: block;>width: 3px; height: 6px; display: block;,width: 3px; height: 6px; display: block;>width: 3px; height: 5px; display: block;,connected");
+}, "Style writes reach custom elements that observe the style attribute, inside callbacks and under an observer");
+
+test(t => {
+    t.add_cleanup(clean);
+    const seen = [];
+    class Watcher extends HTMLElement {
+        static observedAttributes = ["one", "Two", "title", "class"];
+        attributeChangedCallback(...change) { seen.push([this === element, this.getAttribute(change[0]), ...change].map(String).join("/")); }
+    }
+    customElements.define("w-watcher", Watcher);
+    const element = new Watcher();
+    Watcher.prototype.attributeChangedCallback = () => seen.push("replaced");
+    element.setAttribute("ONE", 1);
+    element.setAttribute("one", null);
+    element.setAttribute("two", "x");
+    element.setAttribute("other", "x");
+    element.title = "t";
+    element.className = "c";
+    element.classList.add("d");
+    holder.append(element);
+    element.setAttribute("one", "");
+    assert_equals(seen.join(), "true/1/one/null/1/null,true/null/one/1/null/null,true/t/title/null/t/null,true/c/class/null/c/null,true/c d/class/c/c d/null,true//one/null//null");
+    assert_equals(element.getAttribute("two") + element.getAttribute("other"), "xx");
+    assert_throws_js(TypeError, () => element.setAttribute("one"));
+    assert_throws_dom("InvalidCharacterError", () => element.setAttribute("a b", ""));
+}, "Observed attributes call the first callback with the lowercase name and the new value in place");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), two = make("two");
+    holder.append(one, two);
+    log.length = 0;
+    react = (kind, element, name) => {
+        if (kind === "disconnected" && element === one) {
+            two.setAttribute("a", "1");
+            one.setAttribute("a", "2");
+            log.push("end");
+        }
+    };
+    holder.replaceChildren();
+    assert_equals(take(), "-one -two two.a:null>1 one.a:null>2 end");
+    react = null;
+    one.setAttribute("a", "3");
+    assert_equals(take(), "one.a:2>3");
+}, "An attribute set while reactions wait keeps their order, and later ones run at once again");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), two = make("two");
+    react = (kind, element, name, value) => {
+        if (kind === "attribute" && name === "a" && value === "1") {
+            element.setAttribute("b", "x");
+            element.setAttribute("a", "2");
+            log.push("end");
+        }
+        if (kind === "connected" && element === one) {
+            element.setAttribute("a", "1");
+            holder.append(two);
+            two.remove();
+            log.push("done");
+        }
+    };
+    holder.append(one);
+    assert_equals(take(), "+one one.a:null>1 one.b:null>x one.a:1>2 end +two -two done");
+}, "Nested reactions run before the call that caused them returns");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one"), two = make("two"), three = make("three");
+    react = (kind, element) => {
+        if (kind === "connected" && element === one) {
+            two.setAttribute("a", "1");
+            three.remove();
+            log.push("end");
+        }
+    };
+    holder.append(one, two, three);
+    assert_equals(take(), "+one +two two.a:null>1 +three -three end");
+}, "A reaction caused by a callback follows the reactions that already wait for the element");
+
+test(t => {
+    t.add_cleanup(clean);
+    const errors = [];
+    const listener = event => { errors.push(event.error.message); event.preventDefault(); };
+    addEventListener("error", listener);
+    t.add_cleanup(() => removeEventListener("error", listener));
+    const one = make("one"), two = make("two");
+    react = (kind, element) => { throw new Error(`${kind} ${element.id}`); };
+    holder.append(one, two);
+    one.setAttribute("a", "1");
+    one.remove();
+    react = null;
+    two.setAttribute("a", "1");
+    assert_equals(errors.join(), "connected one,connected two,attribute one,disconnected one");
+    assert_equals(take(), "+one +two one.a:null>1 -one two.a:null>1");
+}, "An exception in a callback is reported and does not stop the others");
+
+test(t => {
+    t.add_cleanup(clean);
+    holder.innerHTML = "<y-late id=l a=1><x-log id=in></x-log></y-late>";
+    log.length = 0;
+    const seen = [];
+    customElements.define("y-late", class extends HTMLElement {
+        static observedAttributes = ["a"];
+        constructor() { super(); seen.push(`new ${this.id}`); this.setAttribute("a", "2"); }
+        attributeChangedCallback(name, old, value) { seen.push(`${old}>${value}`); }
+        connectedCallback() { seen.push(`connected ${this.isConnected}`); }
+    });
+    assert_equals(seen.join(), "new l,null>1,connected true");
+    const copy = holder.firstChild.cloneNode(true);
+    assert_equals(seen.join(), "new l,null>1,connected true,new l,null>2");
+    holder.append(copy);
+    assert_equals(seen.at(-1), "connected true");
+}, "An upgrade reports the attributes it found, then the connection");
+
+test(t => {
+    t.add_cleanup(clean);
+    class Named extends HTMLElement {
+        constructor() {
+            super();
+            const root = this.attachShadow({ mode: this.constructor.mode, delegatesFocus: true });
+            this.root = root;
+            root.innerHTML = "<b>x</b>";
+        }
+        static mode = "closed";
+    }
+    customElements.define("z-closed", Named);
+    const element = new Named();
+    assert_equals(element.shadowRoot, null);
+    assert_equals(element.root.mode, "closed");
+    assert_true(element.root.delegatesFocus);
+    assert_equals(element.root.slotAssignment, "named");
+    assert_throws_dom("NotSupportedError", () => element.attachShadow({ mode: "open" }));
+    assert_throws_dom("NotSupportedError", () => document.createElement("a").attachShadow({ mode: "open" }));
+    assert_throws_dom("NotSupportedError", () => document.createElementNS("http://www.w3.org/2000/svg", "div").attachShadow({ mode: "open" }));
+    assert_equals(document.createElement("not-defined").attachShadow({ mode: "open" }).mode, "open");
+    customElements.define("z-plain", class extends HTMLElement { static disabledFeatures = ["shadow"]; });
+    assert_throws_dom("NotSupportedError", () => document.createElement("z-plain").attachShadow({ mode: "open" }));
+    customElements.define("z-quote", class extends HTMLQuoteElement { }, { extends: "blockquote" });
+    customElements.define("z-link", class extends HTMLAnchorElement { }, { extends: "a" });
+    assert_equals(document.createElement("blockquote", { is: "z-quote" }).attachShadow({ mode: "open" }).mode, "open");
+    assert_throws_dom("NotSupportedError", () => document.createElement("a", { is: "z-link" }).attachShadow({ mode: "open" }));
+}, "Shadow roots attach to the same elements as before");
+
+promise_test(async t => {
+    t.add_cleanup(clean);
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    holder.append(host);
+    host.append("early");
+    root.innerHTML = "<p></p>";
+    const slot = document.createElement("slot");
+    const changes = [];
+    slot.addEventListener("slotchange", () => changes.push(slot.assignedNodes().map(node => node.textContent).join()));
+    root.append(slot);
+    await new Promise(resolve => setTimeout(resolve));
+    host.append(document.createElement("i"));
+    host.lastChild.textContent = "late";
+    await new Promise(resolve => setTimeout(resolve));
+    host.firstChild.remove();
+    await new Promise(resolve => setTimeout(resolve));
+    slot.remove();
+    assert_equals(changes.join("|"), "early|early,late|late");
+}, "The first slot of a document notices the children of its host");
+
+promise_test(async t => {
+    t.add_cleanup(clean);
+    const frame = document.createElement("iframe");
+    holder.append(frame);
+    const foreign = new DOMParser().parseFromString("<section><slot></slot></section>", "text/html").querySelector("section");
+    const host = frame.contentDocument.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    frame.contentDocument.body.append(host);
+    root.append(foreign);
+    const slot = root.querySelector("slot");
+    const changes = [];
+    slot.addEventListener("slotchange", () => changes.push(slot.assignedNodes().length));
+    host.append("a");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    host.firstChild.remove();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert_equals(changes.join(), "1,0");
+}, "A slot brought from another document works");
+
+const slotSources = {
+    "createElement": (d, root) => { root.append(d.createElement("slot")); },
+    "createElementNS": (d, root) => { root.append(d.createElementNS("http://www.w3.org/1999/xhtml", "slot")); },
+    "innerHTML": (d, root) => { root.innerHTML = "<p><slot></slot></p>"; },
+    "insertAdjacentHTML": (d, root) => { root.append(d.createElement("p")); root.firstChild.insertAdjacentHTML("beforeend", "<slot></slot>"); },
+    "a contextual fragment": (d, root) => { root.append(d.createRange().createContextualFragment("<slot></slot>")); },
+    "a cloned template": (d, root) => {
+        const template = d.createElement("template");
+        template.innerHTML = "<p><slot></slot></p>";
+        root.append(template.content.cloneNode(true));
+    },
+    "an imported template": (d, root) => {
+        const template = d.createElement("template");
+        template.innerHTML = "<p><slot></slot></p>";
+        root.append(d.importNode(template.content, true));
+    },
+    "the content of a template": (d, root) => {
+        const template = d.createElement("template");
+        template.innerHTML = "<p><slot></slot></p>";
+        root.append(template.content);
+    },
+    "a template of another document": (d, root) => {
+        const template = document.createElement("template");
+        template.innerHTML = "<p><slot></slot></p>";
+        root.append(d.importNode(template.content, true));
+    },
+    "a node of another window": (d, root) => {
+        const node = document.createElement("p");
+        node.innerHTML = "<slot></slot>";
+        root.append(node);
+    },
+    "adoptNode": (d, root) => {
+        const node = document.createElement("p");
+        node.innerHTML = "<slot></slot>";
+        root.append(d.adoptNode(node));
+    },
+    "DOMParser": (d, root) => {
+        root.append(new d.defaultView.DOMParser().parseFromString("<p><slot></slot></p>", "text/html").querySelector("p"));
+    },
+    "an XHTML document": (d, root) => {
+        const source = "<p xmlns='http://www.w3.org/1999/xhtml'><slot/></p>";
+        root.append(d.importNode(new d.defaultView.DOMParser().parseFromString(source, "application/xhtml+xml").documentElement, true));
+    },
+    "createHTMLDocument": (d, root) => {
+        const other = d.implementation.createHTMLDocument("");
+        other.body.innerHTML = "<slot></slot>";
+        root.append(other.body.firstChild);
+    },
+};
+const emptyFrame = async (t, markup = "<!DOCTYPE html><body>") => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = markup;
+    const loaded = new Promise(resolve => { frame.onload = resolve; });
+    holder.append(frame);
+    t.add_cleanup(() => frame.remove());
+    await loaded;
+    return frame.contentDocument;
+};
+const settled = () => new Promise(resolve => setTimeout(resolve, 10));
+const checkSlot = async (d, host, slot) => {
+    const changes = [];
+    slot.addEventListener("slotchange", () => changes.push(slot.assignedNodes().length));
+    await settled();
+    changes.length = 0;
+    host.append("a");
+    await settled();
+    host.append(d.createElement("b"));
+    await settled();
+    host.firstChild.remove();
+    await settled();
+    host.textContent = "";
+    await settled();
+    assert_equals(changes.join(), "1,2,1,0");
+};
+for (const [name, place] of Object.entries(slotSources)) {
+    promise_test(async t => {
+        const d = await emptyFrame(t);
+        const host = d.createElement("div");
+        const root = host.attachShadow({ mode: "open" });
+        d.body.append(host);
+        place(d, root);
+        await checkSlot(d, host, root.querySelector("slot"));
+    }, `The first slot of a page works when it comes from ${name}`);
+}
+promise_test(async t => {
+    const d = await emptyFrame(t, "<!DOCTYPE html><body><div id=host><template shadowrootmode=open><p><slot></slot></p></template></div>");
+    const host = d.getElementById("host");
+    await checkSlot(d, host, host.shadowRoot.querySelector("slot"));
+}, "The first slot of a page works when the page declares it");
+promise_test(async t => {
+    const source = await emptyFrame(t, "<!DOCTYPE html><body><div id=host><template shadowrootmode=open shadowrootclonable><slot></slot></template></div>");
+    const d = await emptyFrame(t);
+    d.body.append(d.importNode(source.getElementById("host"), true));
+    const host = d.body.firstChild;
+    await checkSlot(d, host, host.shadowRoot.querySelector("slot"));
+}, "The first slot of a page works when it comes with a cloned shadow tree");
+
+test(t => {
+    t.add_cleanup(clean);
+    const red = new CSSStyleSheet(), wide = new CSSStyleSheet();
+    red.replaceSync("p { color: rgb(255, 0, 0); width: 10px }");
+    wide.replaceSync("p { width: 50px }");
+    const hosts = [0, 1, 2].map(() => {
+        const host = document.createElement("div");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = "<p>x</p>";
+        holder.append(host);
+        return root;
+    });
+    const read = root => { const style = getComputedStyle(root.querySelector("p")); return `${style.color} ${style.width}`; };
+    const outside = document.createElement("p");
+    holder.append(outside);
+    hosts[0].adoptedStyleSheets = [red, wide];
+    assert_equals(read(hosts[0]), "rgb(255, 0, 0) 50px");
+    hosts[1].adoptedStyleSheets = [wide, red];
+    assert_equals(read(hosts[1]), "rgb(255, 0, 0) 10px");
+    assert_equals(getComputedStyle(hosts[2].querySelector("p")).color, "rgb(0, 0, 0)");
+    assert_equals(getComputedStyle(outside).color, "rgb(0, 0, 0)");
+    hosts[2].adoptedStyleSheets.push(red);
+    assert_equals(read(hosts[2]), "rgb(255, 0, 0) 10px");
+    assert_equals(hosts[2].adoptedStyleSheets.length, 1);
+    assert_equals(hosts[0].adoptedStyleSheets[1], wide);
+    assert_equals(hosts[0].adoptedStyleSheets, hosts[0].adoptedStyleSheets);
+    wide.replaceSync("p { width: 70px }");
+    hosts[1].adoptedStyleSheets = [red, wide];
+    assert_equals(read(hosts[0]), "rgb(255, 0, 0) 70px");
+    assert_equals(read(hosts[1]), "rgb(255, 0, 0) 70px");
+    red.disabled = true;
+    assert_equals(getComputedStyle(hosts[0].querySelector("p")).color, "rgb(0, 0, 0)");
+    red.disabled = false;
+    hosts[0].adoptedStyleSheets = [];
+    assert_equals(getComputedStyle(hosts[0].querySelector("p")).color, "rgb(0, 0, 0)");
+    assert_equals(read(hosts[1]), "rgb(255, 0, 0) 70px");
+    const owned = document.createElement("style");
+    owned.textContent = "i {}";
+    holder.append(owned);
+    assert_throws_dom("NotAllowedError", () => { hosts[1].adoptedStyleSheets = [owned.sheet]; });
+    assert_throws_js(TypeError, () => { hosts[1].adoptedStyleSheets = [{}]; });
+    assert_equals(hosts[1].adoptedStyleSheets.length, 2);
+    document.adoptedStyleSheets = [red];
+    assert_equals(getComputedStyle(outside).color, "rgb(255, 0, 0)");
+    document.adoptedStyleSheets = [];
+    assert_equals(getComputedStyle(outside).color, "rgb(0, 0, 0)");
+}, "Adopted sheets apply to their own tree at once and in their order");
+
+test(t => {
+    t.add_cleanup(clean);
+    const one = make("one");
+    holder.append(one);
+    log.length = 0;
+    customElements.define("v-field", class extends HTMLElement {
+        static formAssociated = true;
+        static observedAttributes = ["form", "disabled"];
+        attributeChangedCallback(name, old, value) { log.push(`${name}:${old}>${value}`); }
+        formAssociatedCallback(form) { log.push(`form ${form ? form.id : null}`); }
+        formDisabledCallback(disabled) { log.push(`disabled ${disabled}`); }
+    });
+    const form = document.createElement("form"), field = document.createElement("v-field");
+    form.id = "f1";
+    holder.append(form, field);
+    field.setAttribute("form", "f1");
+    field.setAttribute("disabled", "");
+    one.setAttribute("a", "1");
+    form.id = "f2";
+    assert_equals(take(), "form:null>f1 form f1 disabled:null> disabled true one.a:null>1 form null");
+}, "Form associated elements still follow the form and disabled attributes");
+
+test(t => {
+    t.add_cleanup(clean);
+    const frame = document.createElement("iframe");
+    holder.append(frame);
+    const view = frame.contentWindow;
+    frame.contentDocument.body.innerHTML = "<p id=named></p><p id=twice></p><p id=twice></p><p id=addEventListener></p><iframe name=inner></iframe>";
+    assert_equals(view.named, frame.contentDocument.getElementById("named"));
+    assert_equals(view.twice.length, 2);
+    assert_equals(typeof view.addEventListener, "function");
+    assert_equals(view.inner, frame.contentDocument.querySelector("iframe").contentWindow);
+    assert_equals(view.absent, undefined);
+    assert_false("absent" in view);
+    view.absent = view;
+    assert_equals(view.absent, view);
+    assert_equals(view.window, view);
+    assert_equals(view.self, view.frames);
+    assert_equals(view.parent, window);
+    assert_equals(view.top, top);
+    assert_equals(view.opener, null);
+    assert_false(view.closed);
+    assert_equals(view[0], view.inner);
+    frame.remove();
+    assert_true(view.closed);
+    assert_equals(view.parent, null);
+    assert_equals(view.top, null);
+}, "A frame window reads its own, named and missing properties");
+</script>

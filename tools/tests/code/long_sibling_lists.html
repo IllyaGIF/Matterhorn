@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id="sheet"></style>
+</head>
+<body>
+<div id="page"></div>
+<script>
+const page = document.getElementById("page");
+const sheet = document.getElementById("sheet");
+const selectors = [
+    ":nth-child(3n + 1)", ":nth-last-child(4n)", "p:nth-of-type(2n)", "p:nth-last-of-type(3n + 2)", ":nth-child(2n of .a)", ":nth-last-child(3n + 1 of .a, p)",
+    ".b ~ *", ".a + .b ~ p", ".c ~ .a", "i ~ p:not(.b)", ":nth-child(20) ~ :nth-last-child(n + 20)", ".b ~ .c > :nth-child(18)", ":is(.b ~ .a, p:nth-child(5n))",
+    ":last-child", ":nth-child(-n + 18)", ".never ~ *",
+];
+let state = 7;
+
+function random(limit) {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return Math.floor(state / 65536) % limit;
+}
+
+function makeElement(depth) {
+    const element = document.createElement(["p", "div", "i"][random(3)]);
+    element.className = ["", "a", "b", "c", "a c", "", "a", ""][random(8)];
+    if (depth && !random(12)) {
+        for (let count = 0; count < 40; ++count)
+            element.append(makeElement(0));
+    }
+    return element;
+}
+
+function compare(step) {
+    for (const element of page.querySelectorAll("*")) {
+        const style = getComputedStyle(element);
+        selectors.forEach((selector, index) => {
+            const expected = element.matches("#page " + selector) ? "yes" : "";
+            if (style.getPropertyValue("--rule" + index) !== expected)
+                assert_unreached(`step ${step}, ${selector}: expected "${expected}"`);
+        });
+    }
+}
+
+test(() => {
+    sheet.textContent = "* { " + selectors.map((selector, index) => `--rule${index}: ;`).join(" ") + " }\n"
+        + selectors.map((selector, index) => `#page ${selector} { --rule${index}: yes; }`).join("\n");
+    for (let count = 0; count < 90; ++count)
+        page.append(makeElement(1));
+    compare("start");
+    for (let step = 0; step < 40; ++step) {
+        const place = page.children[random(page.children.length)];
+        switch (random(4)) {
+        case 0:
+            place.before(makeElement(1));
+            break;
+        case 1:
+            place.remove();
+            break;
+        case 2:
+            place.className = ["a", "b", "c", ""][random(4)];
+            break;
+        default:
+            page.prepend(place);
+        }
+        compare(step);
+    }
+}, "Styles agree with matches() while a long list changes");
+
+test(() => {
+    sheet.textContent = ".row:nth-child(3n) { margin-top: 1px; } .row:nth-last-child(5n) { margin-top: 2px; } .never ~ .row { margin-top: 3px; }";
+    page.replaceChildren(...Array.from({ length: 12000 }, () => {
+        const row = document.createElement("div");
+        row.className = "row";
+        return row;
+    }));
+    page.offsetHeight;
+    const start = performance.now();
+    for (let step = 0; step < 3; ++step) {
+        page.prepend(document.createElement("div"));
+        page.offsetHeight;
+        page.firstChild.className = "never";
+        page.offsetHeight;
+    }
+    assert_less_than(performance.now() - start, 1500);
+}, "Inserting at the start of a long list");
+</script>
+</body>
+</html>

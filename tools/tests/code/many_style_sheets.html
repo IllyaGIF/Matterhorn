@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A page with hundreds of style elements</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="components"></div>
+<script>
+const components = document.querySelector("#components");
+const color = element => getComputedStyle(element).color;
+const style = text => {
+    const element = document.createElement("style");
+    element.textContent = text;
+    return element;
+};
+const component = (parent, text) => {
+    const host = parent.appendChild(document.createElement("div"));
+    const root = host.attachShadow({ mode: "open" });
+    root.append(style(text), document.createElement("p"));
+    return root;
+};
+const roots = [];
+for (let index = 0; index < 900; ++index)
+    roots.push(component(components, index % 3 ? "p { color: rgb(1, 2, 3) }" : `p { color: rgb(${index % 200}, 9, 9) }`));
+test(() => {
+    for (const [index, root] of roots.entries()) {
+        assert_true(root.firstChild.sheet instanceof CSSStyleSheet, `sheet ${index}`);
+        assert_equals(color(root.lastChild), index % 3 ? "rgb(1, 2, 3)" : `rgb(${index % 200}, 9, 9)`, `color ${index}`);
+    }
+}, "Every shadow root gets the rules of its own style element");
+test(t => {
+    const late = style("body { color: rgb(4, 5, 6) }");
+    t.add_cleanup(() => late.remove());
+    document.head.append(late);
+    assert_true(late.sheet instanceof CSSStyleSheet);
+    assert_equals(color(document.body), "rgb(4, 5, 6)");
+    late.textContent = "body { color: rgb(7, 8, 9) }";
+    assert_equals(color(document.body), "rgb(7, 8, 9)");
+    assert_equals(late.sheet.cssRules.length, 1);
+    late.sheet.insertRule("body { color: rgb(9, 8, 7) }", 1);
+    assert_equals(color(document.body), "rgb(9, 8, 7)");
+}, "A style element added after them applies");
+test(() => {
+    const [first, second] = [roots[1], roots[2]];
+    first.firstChild.sheet.insertRule("p { color: rgb(20, 21, 22) }", 1);
+    assert_equals(color(first.lastChild), "rgb(20, 21, 22)");
+    assert_equals(color(second.lastChild), "rgb(1, 2, 3)");
+}, "Changing one of two equal style elements leaves the other alone");
+test(() => {
+    const element = roots[4].firstChild;
+    element.remove();
+    assert_equals(color(roots[4].lastChild), color(document.body));
+    roots[4].prepend(element);
+    assert_true(element.sheet instanceof CSSStyleSheet);
+    assert_equals(color(roots[4].lastChild), "rgb(1, 2, 3)");
+    components.remove();
+    assert_equals(color(document.body), "rgb(0, 0, 0)");
+    document.body.append(components);
+    assert_true(roots[7].firstChild.sheet instanceof CSSStyleSheet);
+    assert_equals(color(roots[7].lastChild), "rgb(1, 2, 3)");
+}, "Style elements that leave the page and return apply again");
+test(t => {
+    const first = style("body { color: rgb(1, 1, 1) }"), second = style("body { color: rgb(2, 2, 2) }");
+    t.add_cleanup(() => { first.remove(); second.remove(); });
+    document.body.append(second);
+    document.head.append(first);
+    assert_equals(color(document.body), "rgb(2, 2, 2)");
+    document.head.prepend(second);
+    assert_equals(color(document.body), "rgb(1, 1, 1)");
+}, "The order in the page decides between style elements");
+</script>

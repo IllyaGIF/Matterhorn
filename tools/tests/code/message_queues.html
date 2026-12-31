@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Many and large messages between windows, workers and channels</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const frameWith = source => new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = source;
+    frame.onload = () => resolve(frame.contentWindow);
+    document.body.append(frame);
+});
+const answer = target => new Promise(resolve => target.addEventListener("message", event => resolve(event.data), { once: true }));
+const counting = "<script>let count = 0, bytes = 0; onmessage = event => { if (event.data === 'total') parent.postMessage([count, bytes], '*'); else { ++count; bytes += event.data.byteLength ?? 0; } }<\/script>";
+
+promise_test(async () => {
+    const target = await frameWith(counting);
+    for (let index = 0; index < 2000; ++index)
+        target.postMessage(index, "*");
+    target.postMessage("total", "*");
+    assert_array_equals(await answer(window), [2000, 0]);
+}, "A burst of messages reaches a frame");
+
+promise_test(async () => {
+    const target = await frameWith(counting);
+    target.postMessage(new ArrayBuffer(9 << 20), "*");
+    target.postMessage("total", "*");
+    assert_array_equals(await answer(window), [1, 9 << 20]);
+}, "A large message reaches a frame");
+
+promise_test(async () => {
+    const worker = new Worker(URL.createObjectURL(new Blob(["let count = 0; onmessage = event => event.data === 'total' ? postMessage(count) : ++count;"])));
+    for (let index = 0; index < 2000; ++index)
+        worker.postMessage(index);
+    worker.postMessage("total");
+    assert_equals(await answer(worker), 2000);
+    worker.terminate();
+}, "Messages posted before a worker starts are kept");
+
+promise_test(async () => {
+    const sender = new BroadcastChannel("queue"), receiver = new BroadcastChannel("queue");
+    const received = answer(receiver);
+    sender.postMessage(new ArrayBuffer(9 << 20));
+    assert_equals((await received).byteLength, 9 << 20);
+    sender.close();
+    receiver.close();
+}, "A large message reaches a broadcast channel");
+</script>

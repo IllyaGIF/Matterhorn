@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>Style sheets replaced inside shadow roots</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const colour = number => `rgb(${number & 255}, ${number >> 8 & 255}, 7)`;
+const padding = Array.from({ length: 400 }, (_, index) => `.unused-${index} > .part { margin: ${index}px; padding: 1px; }`).join("\n");
+let last = 0;
+
+function source(number) {
+    return `/* ${number} */ .subject { color: ${colour(number)}; } .only-${number} { opacity: 0.5; }\n${padding}`;
+}
+
+function createHost(number) {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const subject = document.createElement("p");
+    root.append(subject);
+    document.body.append(host);
+    const entry = { host, root, subject };
+    expectSheet(entry, number);
+    return entry;
+}
+
+function expectSheet(entry, number) {
+    entry.number = number;
+    entry.subject.className = `subject only-${number}`;
+}
+
+function styleElement(number) {
+    const style = document.createElement("style");
+    style.textContent = source(number);
+    return style;
+}
+
+function constructed(number) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(source(number));
+    return sheet;
+}
+
+function check(entries, step) {
+    for (const entry of entries) {
+        const style = getComputedStyle(entry.subject);
+        assert_equals(style.color, colour(entry.number), `color, step ${step}, sheet ${entry.number}`);
+        assert_equals(style.opacity, "0.5", `opacity, step ${step}, sheet ${entry.number}`);
+    }
+}
+
+function clean(entries) {
+    for (const entry of entries)
+        entry.host.remove();
+}
+
+const waysToReplace = {
+    "A new style element": (entry, number) => {
+        entry.style?.remove();
+        entry.style = styleElement(number);
+        entry.root.prepend(entry.style);
+    },
+    "New text in the same style element": (entry, number) => {
+        if (!entry.style) {
+            entry.style = document.createElement("style");
+            entry.root.prepend(entry.style);
+        }
+        entry.style.textContent = source(number);
+    },
+    "A new constructed sheet": (entry, number) => {
+        entry.root.adoptedStyleSheets = [constructed(number)];
+    },
+    "New text in the same constructed sheet": (entry, number) => {
+        if (!entry.sheet) {
+            entry.sheet = new CSSStyleSheet();
+            entry.root.adoptedStyleSheets = [entry.sheet];
+        }
+        entry.sheet.replaceSync(source(number));
+    },
+};
+
+for (const [name, replace] of Object.entries(waysToReplace)) {
+    for (const frames of [false, true]) {
+        promise_test(async () => {
+            const entries = Array.from({ length: 6 }, () => createHost(++last));
+            for (const entry of entries)
+                replace(entry, entry.number);
+            for (let step = 0; step < 60; ++step) {
+                const entry = entries[step % entries.length];
+                expectSheet(entry, ++last);
+                replace(entry, last);
+                if (frames)
+                    await new Promise(requestAnimationFrame);
+                check(entries, step);
+            }
+            clean(entries);
+        }, frames ? `${name}, shown between the changes` : name);
+    }
+}
+
+promise_test(async () => {
+    let entries = [];
+    for (let step = 0; step < 60; ++step) {
+        const entry = createHost(++last);
+        entry.root.prepend(styleElement(last));
+        entries.push(entry);
+        if (step % 3 == 2) {
+            const removed = entries.splice(step % entries.length, 2);
+            clean(removed);
+            await new Promise(requestAnimationFrame);
+        }
+        check(entries, step);
+    }
+    clean(entries);
+}, "Hosts that come and go with their sheets");
+
+promise_test(async () => {
+    const entries = Array.from({ length: 4 }, () => createHost(++last));
+    for (let step = 0; step < 40; ++step) {
+        for (let round = 0; round < 5; ++round) {
+            for (const entry of entries) {
+                expectSheet(entry, ++last);
+                entry.style?.remove();
+                entry.style = styleElement(last);
+                entry.root.prepend(entry.style);
+            }
+        }
+        if (step % 2)
+            await new Promise(requestAnimationFrame);
+        check(entries, step);
+    }
+    clean(entries);
+}, "Several replacements before the styles are needed");
+
+promise_test(async () => {
+    const outer = document.createElement("style");
+    document.head.append(outer);
+    const entries = Array.from({ length: 4 }, () => createHost(++last));
+    for (const entry of entries)
+        entry.root.adoptedStyleSheets = [constructed(entry.number)];
+    for (let step = 0; step < 40; ++step) {
+        const entry = entries[step % entries.length];
+        expectSheet(entry, ++last);
+        entry.root.adoptedStyleSheets = [constructed(last)];
+        const page = ++last;
+        outer.textContent = source(page).replaceAll(".subject", "body");
+        await new Promise(requestAnimationFrame);
+        assert_equals(getComputedStyle(document.body).color, colour(page), `page, step ${step}`);
+        check(entries, step);
+    }
+    clean(entries);
+    outer.remove();
+}, "Sheets of the page and of a shadow root replaced together");
+</script>

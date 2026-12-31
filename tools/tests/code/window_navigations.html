@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>Many navigations of one frame</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const sameOrigin = new URL("support/window_peer.html", location);
+const otherOrigin = new URL(sameOrigin);
+otherOrigin.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const outcome = action => {
+    try {
+        const value = action();
+        return typeof value === "object" && value !== null || typeof value === "function" ? typeof value : String(value);
+    } catch (error) {
+        return error.name;
+    }
+};
+let serial = 0;
+const message = accept => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (accept(event)) {
+        removeEventListener("message", listen);
+        resolve(event.data);
+    }
+}));
+const ready = (target, query) => message(event => event.source === target() && event.data.ready === query);
+const address = (base, query) => Object.assign(new URL(base), { search: query }).href;
+const openFrame = async (t, base, attributes = {}, query = "?" + ++serial) => {
+    const frame = document.createElement("iframe");
+    for (const name in attributes)
+        frame.setAttribute(name, attributes[name]);
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    await loaded;
+    return frame;
+};
+const go = async (frame, base, query = "?" + ++serial) => {
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    await loaded;
+};
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin), inner = frame.contentWindow, documents = [], functions = [];
+    for (let round = 0; round < 100; ++round) {
+        documents.push(new WeakRef(inner.document));
+        functions.push(new WeakRef(inner.readGlobals));
+        await go(frame, round % 10 === 9 ? otherOrigin : sameOrigin);
+        assert_true(frame.contentWindow === inner);
+        if (round % 10 === 9) {
+            assert_equals(outcome(() => inner.document), "SecurityError");
+            await go(frame, sameOrigin);
+        }
+    }
+    const alive = list => list.filter(reference => reference.deref() !== undefined).length;
+    for (let round = 0; round < 60 && Math.max(alive(documents), alive(functions)) > 5; ++round) {
+        Array.from({ length: 40 }, () => new Array(50000).fill(round));
+        await new Promise(resolve => t.step_timeout(resolve, 20));
+    }
+    assert_less_than_equal(alive(documents), 5, "documents");
+    assert_less_than_equal(alive(functions), 5, "functions");
+}, "A hundred navigations leave no former documents behind");
+</script>

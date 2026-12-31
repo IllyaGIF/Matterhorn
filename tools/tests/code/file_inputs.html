@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The button and the name shown by a file input</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+#styled::file-selector-button { padding: 30px; border: 0; margin: 0; }
+#hidden::file-selector-button { display: none; }
+</style>
+<body>
+<p><input type="file" id="plain"></p>
+<p><input type="file" id="styled"></p>
+<p><input type="file" id="hidden"></p>
+<p><input type="file" id="narrow" style="width: 120px"></p>
+<p><input type="file" id="flexible" style="display: flex; width: 400px"></p>
+<script>
+const byId = id => document.getElementById(id);
+const width = id => byId(id).getBoundingClientRect().width;
+const choose = (id, ...names) => {
+    const transfer = new DataTransfer();
+    for (const name of names)
+        transfer.items.add(new File(["x"], name));
+    byId(id).files = transfer.files;
+};
+
+test(() => {
+    assert_greater_than(byId("styled").getBoundingClientRect().height, 60);
+    assert_greater_than(width("styled"), width("plain"));
+    assert_less_than(width("hidden"), width("plain"));
+}, "The button of a file input takes room and follows its styles");
+
+test(() => {
+    const empty = width("plain");
+    choose("plain", "a-rather-long-name-of-a-picture-from-the-mountains.jpeg");
+    const named = width("plain");
+    assert_greater_than(named, empty);
+    choose("plain", "one.txt", "two.txt");
+    assert_less_than(width("plain"), named);
+    byId("plain").value = "";
+    assert_equals(width("plain"), empty);
+}, "The name of the chosen file is shown and removed again");
+
+test(() => {
+    const height = byId("narrow").getBoundingClientRect().height;
+    choose("narrow", "a rather long name of a picture from the mountains.jpeg");
+    assert_equals(width("narrow"), 120);
+    assert_equals(byId("narrow").getBoundingClientRect().height, height);
+}, "A long name stays on one line in a narrow input");
+
+test(() => {
+    assert_equals(byId("flexible").getBoundingClientRect().height, byId("plain").getBoundingClientRect().height);
+}, "The name stays beside the button in a flexible box");
+
+test(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    document.body.append(input);
+    const file = input.getBoundingClientRect().width;
+    input.type = "text";
+    assert_not_equals(input.getBoundingClientRect().width, file);
+    input.type = "file";
+    assert_equals(input.getBoundingClientRect().width, file);
+    input.remove();
+}, "Changing the type puts the button in place of the text field");
+</script>

@@ -1,0 +1,85 @@
+<!doctype html>
+<title>MediaError</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const listen = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const virtualPlayer = async () => {
+    drive("media virtual");
+    const probe = document.createElement("video");
+    for (let attempt = 0; !probe.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await pause(10);
+    assert_not_equals(probe.canPlayType("video/mp4"), "");
+};
+const makeMedia = (t, name) => {
+    const media = document.createElement(name);
+    media.muted = true;
+    document.body.append(media);
+    t.add_cleanup(() => media.remove());
+    return media;
+};
+const open = (media, address) => {
+    media.src = address;
+    media.load();
+};
+const checkError = (media, code) => {
+    assert_true(media.error instanceof MediaError);
+    assert_equals(media.error.code, code);
+    assert_not_equals(media.error.message, "");
+};
+
+test(() => {
+    assert_throws_js(TypeError, () => new MediaError());
+    const names = ["MEDIA_ERR_ABORTED", "MEDIA_ERR_NETWORK", "MEDIA_ERR_DECODE", "MEDIA_ERR_SRC_NOT_SUPPORTED"];
+    names.forEach((name, index) => {
+        assert_equals(MediaError[name], index + 1);
+        assert_equals(MediaError.prototype[name], index + 1);
+    });
+    assert_equals(Object.prototype.toString.call(MediaError.prototype), "[object MediaError]");
+    assert_equals(document.createElement("video").error, null);
+    assert_equals(document.createElement("audio").error, null);
+}, "The interface");
+
+for (const [title, address] of [["A broken file", "/resources/testharness.js"], ["A missing address", "/matterhorn/media/missing.mp4"],
+    ["An unsupported format", "/media/white.webm"], ["An empty address", ""]]) {
+    for (const name of ["video", "audio"]) {
+        promise_test(async t => {
+            await virtualPlayer();
+            const media = makeMedia(t, name);
+            const failed = listen(media, "error");
+            open(media, address);
+            assert_equals(media.error, null);
+            const started = media.play().then(() => "played", error => error.name);
+            await failed;
+            checkError(media, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+            assert_equals(media.error, media.error);
+            assert_equals(media.networkState, HTMLMediaElement.NETWORK_NO_SOURCE);
+            assert_equals(media.readyState, HTMLMediaElement.HAVE_NOTHING);
+            assert_equals(await started, "NotSupportedError");
+        }, `${title} in ${name}`);
+    }
+}
+
+for (const [reason, code] of [["network", 2], ["decode", 3]]) {
+    promise_test(async t => {
+        await virtualPlayer();
+        const media = makeMedia(t, "video");
+        open(media, "/media/test.mp4");
+        await listen(media, "canplaythrough");
+        await media.play();
+        const failed = listen(media, "error");
+        drive(`media fail ${reason}`);
+        await failed;
+        checkError(media, code);
+        assert_equals(media.networkState, HTMLMediaElement.NETWORK_IDLE);
+        assert_greater_than(media.readyState, HTMLMediaElement.HAVE_NOTHING);
+        open(media, "/media/test.mp4");
+        assert_equals(media.error, null);
+        await listen(media, "canplaythrough");
+        assert_equals(media.error, null);
+    }, `A ${reason} failure during playback`);
+}
+</script>

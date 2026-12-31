@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rules with :has() inside :is(), :where() and :not()</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+span { color: rgb(0, 0, 0) }
+.group:where(:has(+ .body:where([hidden], :empty):last-child)) span { color: rgb(1, 0, 0) }
+.box:not(:has(.mark)) span { color: rgb(2, 0, 0) }
+#named:is(.a:has(i), :has(b)) span { color: rgb(3, 0, 0) }
+section:where(:is(:has(> u))) span { color: rgb(4, 0, 0) }
+.outer :where(:has(> s)) span { color: rgb(5, 0, 0) }
+.first:where(:has(q)) + .second span { color: rgb(6, 0, 0) }
+:where(:has(> kbd)) > span { color: rgb(7, 0, 0) }
+</style>
+<body>
+<div id="place"></div>
+<script>
+const place = document.getElementById("place");
+const color = () => getComputedStyle(place.querySelector("span")).color;
+const check = (name, markup, change, before, after) => test(() => {
+    place.innerHTML = markup;
+    assert_equals(color(), `rgb(${before}, 0, 0)`);
+    const undo = change();
+    assert_equals(color(), `rgb(${after}, 0, 0)`);
+    undo();
+    assert_equals(color(), `rgb(${before}, 0, 0)`);
+}, name);
+const insert = (parent, name, className = "") => () => {
+    const element = document.createElement(name);
+    element.className = className;
+    place.querySelector(parent).append(element);
+    return () => element.remove();
+};
+const attribute = (target, name) => () => {
+    place.querySelector(target).setAttribute(name, "");
+    return () => place.querySelector(target).removeAttribute(name);
+};
+const addClass = (target, name) => () => {
+    place.querySelector(target).classList.add(name);
+    return () => place.querySelector(target).classList.remove(name);
+};
+check("An empty next sibling appears inside :where()", "<main><div class=group><p><span></span></p></div></main>", insert("main", "div", "body"), 0, 1);
+check("The next sibling is hidden", "<main><div class=group><p><span></span></p></div><div class=body>text</div></main>", attribute(".body", "hidden"), 0, 1);
+check("The next sibling stops being the last child", "<main><div class=group><p><span></span></p></div><div class=body></div></main>", insert("main", "div"), 1, 0);
+check("A deep element appears inside :not()", "<div class=box><p><span></span></p><p class=deep></p></div>", insert(".deep", "em", "mark"), 2, 0);
+check("A deep element gains the class inside :not()", "<div class=box><p><span></span></p><p class=deep></p></div>", addClass(".deep", "mark"), 2, 0);
+check("The first branch of :is() starts to match", "<div id=named class=a><p><span></span></p></div>", insert("p", "i"), 0, 3);
+check("The second branch of :is() starts to match", "<div id=named><p><span></span></p></div>", insert("p", "b"), 0, 3);
+check("A class of the first branch appears", "<div id=named><i></i><p><span></span></p></div>", addClass("#named", "a"), 0, 3);
+check("Two levels of lists keep the outer name", "<section><p><span></span></p></section>", insert("section", "u"), 0, 4);
+check("The outer element gains its class", "<div class=group><p><span></span></p></div><div></div>", addClass("div:last-child", "body"), 0, 1);
+check("An element without a name matches :where()", "<div class=outer><ul><li><span></span></li></ul></div>", insert("ul", "s"), 0, 5);
+check("A sibling after the element with :has() changes", "<div class=first></div><div class=second><span></span></div>", insert(".first", "q"), 0, 6);
+check("A rule without any names changes", "<div><span></span></div>", insert("div", "kbd"), 0, 7);
+</script>

@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Node lists of a removed frame</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="place"></div>
+<script>
+const place = document.getElementById("place");
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+promise_test(async () => {
+    const lists = [];
+    for (let index = 0; index < 4; ++index) {
+        const frame = document.body.appendChild(document.createElement("iframe"));
+        const inner = frame.contentDocument;
+        inner.body.innerHTML = "<p class=item><i>text</i></p>".repeat(100);
+        lists.push(inner.querySelectorAll(".item"));
+        frame.remove();
+        await pause(20);
+    }
+    for (let pass = 0; pass < 10; ++pass) {
+        place.innerHTML = "<b><u>text</u></b>".repeat(100);
+        const kept = place.querySelectorAll("u");
+        place.textContent = "";
+        await pause(300);
+        assert_equals(kept.length, 100);
+        assert_equals(kept[99].parentNode.localName, "b");
+    }
+    assert_true(lists.every(list => list.length === 100));
+}, "The page keeps removing nodes while it holds lists of a removed frame");
+</script>

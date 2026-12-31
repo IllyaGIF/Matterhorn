@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Natural sizes of inline SVG</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="host" style="width:200px;font-size:16px"></div>
+<script>
+const host = document.getElementById("host");
+const size = element => { const rect = element.getBoundingClientRect(); return [rect.width, rect.height]; };
+const build = (attributes, style) => {
+    host.innerHTML = `<span><svg ${attributes} style="${style}"></svg></span>`;
+    return host.querySelector("svg");
+};
+for (const [attributes, style, expected] of [
+    ['width=24 height=24', "width:auto;height:auto", [24, 24]],
+    ['width=24 height=24', "height:auto", [24, 24]],
+    ['width=24 height=24', "height:100%", [24, 24]],
+    ['width=24 height=24', "width:100%;height:auto", [200, 200]],
+    ['width=24 height=24', "height:48px;width:auto", [48, 48]],
+    ['width=24 height=24', "max-width:12px;width:auto;height:auto", [12, 12]],
+    ['width=24 height=24 viewBox="0 0 48 24"', "width:48px;height:auto", [48, 48]],
+    ['width=24 viewBox="0 0 48 24"', "width:auto;height:auto", [24, 12]],
+    ['height=24 viewBox="0 0 48 24"', "width:auto;height:auto", [48, 24]],
+    ['height=24', "width:auto;height:auto", [300, 24]],
+    ['width=50% height=24', "width:auto;height:auto", [300, 24]],
+    ['width=2em height=1em', "width:auto;height:auto", [32, 16]],
+    ['width=24px height=24pt', "width:auto;height:auto", [24, 32]],
+    ['width=0 height=24', "width:auto;height:auto", [0, 24]],
+    ['width=-5 height=24', "width:auto;height:auto", [0, 24]],
+    ['viewBox="0 0 48 24"', "width:auto;height:auto", [200, 100]],
+    ['', "width:auto;height:auto", [300, 150]],
+])
+    test(() => assert_array_equals(size(build(attributes, style)), expected), `[${attributes}] with ${style}`);
+
+test(() => {
+    const picture = build("width=24 height=24", "width:auto;height:auto");
+    size(picture);
+    picture.setAttribute("width", 40);
+    assert_array_equals(size(picture), [40, 24]);
+    picture.removeAttribute("height");
+    assert_array_equals(size(picture), [40, 150]);
+}, "A changed attribute changes the natural size");
+
+test(() => {
+    const picture = build("width=2em height=1em", "width:auto;height:auto");
+    size(picture);
+    host.style.fontSize = "20px";
+    assert_array_equals(size(picture), [40, 20]);
+    host.style.fontSize = "16px";
+}, "A natural size in font units follows the font");
+
+const box = (outer, inner = "") => {
+    host.innerHTML = `<div style="${outer}"><svg viewBox="0 0 48 24" style="${inner}"></svg></div>`;
+    return size(host.querySelector("svg"));
+};
+for (const [outer, inner, expected] of [
+    ["position:absolute;display:flex", "", [0, 0]],
+    ["float:left", "", [0, 0]],
+    ["float:left", "min-width:30px", [30, 15]],
+    ["float:left", "width:100%", [200, 100]],
+    ["position:absolute;display:flex;height:50px", "", [100, 50]],
+    ["display:flex", "", [200, 100]],
+    ["display:flex;flex-direction:column;align-items:center", "", [200, 100]],
+    ["display:flex;height:50px;align-items:center", "height:100%", [100, 50]],
+])
+    test(() => assert_array_equals(box(outer, inner), expected), `Only a ratio: [${inner}] inside [${outer}]`);
+</script>

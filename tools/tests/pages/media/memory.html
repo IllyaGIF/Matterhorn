@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Paused media when memory is low</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const wait = time => new Promise(resolve => step_timeout(resolve, time));
+const open = async t => {
+    drive("media virtual");
+    const video = document.createElement("video");
+    while (!video.canPlayType("video/mp4"))
+        await wait(10);
+    document.body.append(video);
+    t.add_cleanup(() => video.remove());
+    video.src = "/media/movie_5.mp4";
+    await once(video, "canplay");
+    return video;
+};
+
+promise_test(async t => {
+    const playing = await open(t);
+    const paused = await open(t);
+    await playing.play();
+    drive("memory");
+    await wait(500);
+    const before = playing.currentTime;
+    await wait(300);
+    assert_greater_than(playing.currentTime, before);
+    assert_equals(paused.currentTime, 0);
+    await paused.play();
+    await wait(500);
+    assert_greater_than(paused.currentTime, 0.2);
+}, "The playing video goes on and the paused one can start");
+
+promise_test(async t => {
+    const playing = await open(t);
+    const paused = await open(t);
+    await playing.play();
+    drive("memory");
+    await wait(500);
+    paused.currentTime = 2;
+    await once(paused, "seeked");
+    assert_equals(paused.currentTime, 2);
+}, "The paused video can be moved");
+</script>

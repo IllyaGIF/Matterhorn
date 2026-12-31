@@ -1,0 +1,216 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>Requests made ahead of the parser</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const handler = new URL("resources/early_load.py", location).href;
+const wait = 0.6;
+const escape = text => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+class Load {
+    constructor() { this.token = crypto.randomUUID(); }
+    address(kind, name, extra = {}) { return `${handler}?${new URLSearchParams({ token: this.token, kind, name, ...extra })}`; }
+    url(kind, name, extra) { return escape(this.address(kind, name, extra)); }
+    relative(kind, name) { return escape(`early_load.py?${new URLSearchParams({ token: this.token, kind, name })}`); }
+    slow(code = "") { return `<script src="${this.url("script", "slow", { wait, code })}"><\/script>`; }
+    image(name) { return `<img src="${this.url("image", name)}">`; }
+    script(name, extra) { return `<script src="${this.url("script", name, extra)}"><\/script>`; }
+    async log() { return (await fetch(`${handler}?token=${this.token}&read=1`)).json(); }
+    async run(t, body) {
+        const frame = document.createElement("iframe");
+        frame.width = 300;
+        t.add_cleanup(() => frame.remove());
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        frame.src = `${handler}?${new URLSearchParams({ token: this.token, kind: "page", body: `<!doctype html>${body}` })}`;
+        document.body.append(frame);
+        await loaded;
+        this.window = frame.contentWindow;
+        this.requests = await this.log();
+        this.start = this.requests.find(entry => entry.name === "slow").time;
+    }
+    count(name) { return this.requests.filter(entry => entry.name === name).length; }
+    entry(name) { return this.requests.find(entry => entry.name === name); }
+    early(...names) {
+        for (const name of names) {
+            assert_equals(this.count(name), 1, `${name} is requested once`);
+            assert_less_than(this.entry(name).time - this.start, wait / 2, `${name} does not wait`);
+        }
+    }
+    late(...names) {
+        for (const name of names) {
+            assert_equals(this.count(name), 1, `${name} is requested once`);
+            assert_greater_than(this.entry(name).time - this.start, wait * 0.9, `${name} waits for the parser`);
+        }
+    }
+    never(...names) {
+        for (const name of names)
+            assert_equals(this.count(name), 0, `${name} is not requested`);
+    }
+}
+const early = (name, body) => promise_test(async t => {
+    const load = new Load();
+    await body(load, t);
+}, name);
+early("A script does not hold back what follows", async (load, t) => {
+    await load.run(t, `${load.slow()}<link rel=stylesheet href="${load.url("style", "style")}">${load.image("image")}${load.script("second")}
+        <script src="${load.url("script", "deferred")}" defer><\/script><script type=module src="${load.url("script", "module")}"><\/script><input type=image src="${load.url("image", "button")}">`);
+    load.early("image", "style", "second", "deferred", "module", "button");
+    assert_array_equals(load.window.ran, ["slow", "second", "deferred", "module"]);
+});
+early("A style sheet does not hold back what follows", async (load, t) => {
+    await load.run(t, `<link rel=stylesheet href="${load.url("style", "slow", { wait, code: "p { color: rgb(1, 2, 3) }" })}">
+        <script>window.seen = 1<\/script><p>text${load.image("image")}${load.script("next")}`);
+    load.early("image", "next");
+    assert_equals(load.window.getComputedStyle(load.window.document.querySelector("p")).color, "rgb(1, 2, 3)");
+});
+early("Scripts run in order whatever arrives first", async (load, t) => {
+    await load.run(t, `${load.slow()}${load.script("a", { wait: 0.4 })}${load.script("b")}<script>ran.push("inline")<\/script>${load.script("c", { wait: 0.2 })}`);
+    load.early("a", "b", "c");
+    assert_array_equals(load.window.ran, ["slow", "a", "b", "inline", "c"]);
+});
+early("Character references and the base address are resolved", async (load, t) => {
+    await load.run(t, `${load.slow()}<base href="${escape(new URL("resources/", location).href)}"><img src="${load.relative("image", "based")}">`);
+    load.early("based");
+});
+early("The conditions of a picture and the sizes choose one image", async (load, t) => {
+    await load.run(t, `${load.slow()}<picture><source media="(min-width: 99999px)" srcset="${load.url("image", "wide")}"><source type="image/unknown" srcset="${load.url("image", "unknown")}">
+        <source srcset="${load.url("image", "small")} 100w, ${load.url("image", "large")} 9000w" sizes="1px"><img src="${load.url("image", "fallback")}"></picture>
+        <img srcset="${load.url("image", "own")} 100w, ${load.url("image", "huge")} 9000w" sizes="(min-width: 1px) 10px">`);
+    load.early("small", "own");
+    load.never("wide", "unknown", "large", "fallback", "huge");
+});
+early("What the page would not load is not requested", async (load, t) => {
+    await load.run(t, `${load.slow()}<!-- ${load.image("comment")} --><template>${load.image("template")}</template><textarea>${load.image("text")}</textarea>
+        <noscript>${load.image("noscript")}</noscript><script>/*${load.image("string")}*/<\/script><script type="text/x-template">${load.image("markup")}<\/script>
+        <script nomodule src="${load.url("script", "nomodule")}"><\/script><script type="text/plain" src="${load.url("script", "plain")}"><\/script>
+        <link rel="alternate stylesheet" title=other href="${load.url("style", "alternate")}"><link rel=stylesheet disabled href="${load.url("style", "disabled")}">
+        ${load.image("last")}`);
+    load.early("last");
+    load.never("comment", "template", "text", "noscript", "string", "markup", "nomodule", "plain", "alternate", "disabled");
+});
+early("A lazy image far below waits", async (load, t) => {
+    await load.run(t, `${load.slow()}<div style="height: 9000px"></div><img loading=lazy src="${load.url("image", "lazy")}">${load.image("eager")}`);
+    load.early("eager");
+    load.never("lazy");
+});
+early("A sheet for another medium does not hurry", async (load, t) => {
+    await load.run(t, `${load.slow()}<link rel=stylesheet media="(min-width: 99999px)" href="${load.url("style", "other")}">`);
+    load.late("other");
+});
+early("Fetch attributes and the referrer policy apply", async (load, t) => {
+    await load.run(t, `${load.slow()}${load.image("before")}<meta name=referrer content=no-referrer>${load.image("after")}<img crossorigin src="${load.url("image", "cors")}">
+        <img referrerpolicy=origin src="${load.url("image", "origin")}">`);
+    load.early("before", "after", "cors", "origin");
+    assert_not_equals(load.entry("before").referrer, "");
+    assert_equals(load.entry("after").referrer, "");
+    assert_equals(load.entry("cors").mode, "cors");
+    assert_equals(load.entry("origin").referrer, `${location.origin}/`);
+});
+early("A script with a wrong digest does not run", async (load, t) => {
+    await load.run(t, `${load.slow()}<script src="${load.url("script", "bad")}" integrity="sha256-AAAA" onerror="window.refused = true"><\/script>${load.script("good")}`);
+    load.early("bad", "good");
+    assert_array_equals(load.window.ran, ["slow", "good"]);
+    assert_true(load.window.refused);
+});
+early("A missing script reports an error", async (load, t) => {
+    await load.run(t, `${load.slow()}<script src="${load.url("script", "missing", { status: 404 })}" onerror="window.refused = true"><\/script>`);
+    load.early("missing");
+    assert_array_equals(load.window.ran, ["slow"]);
+    assert_true(load.window.refused);
+});
+early("Written markup takes its place", async (load, t) => {
+    await load.run(t, `${load.slow(`document.write("<script src='${load.address("script", "written")}'><\\/script><i id=mark></i>")`)}<b id=next></b>${load.script("after")}`);
+    load.early("after");
+    assert_array_equals(load.window.ran, ["slow", "written", "after"]);
+    assert_equals(load.window.document.getElementById("mark").nextSibling.id, "next");
+});
+early("Written markup can hide the rest", async (load, t) => {
+    await load.run(t, `${load.slow('document.write("<!--")')}${load.script("hidden")}--><b></b>`);
+    assert_array_equals(load.window.ran, ["slow"]);
+    assert_equals(load.window.document.scripts.length, 1);
+});
+early("Images that arrive early still report their load", async (load, t) => {
+    await load.run(t, `<script>window.loads = []<\/script>${load.slow()}<img src="${load.url("image", "handler")}" onload="loads.push('handler')"><img id=scripted src="${load.url("image", "scripted")}">
+        <script>scripted.onload = () => loads.push("scripted")<\/script>`);
+    load.early("handler", "scripted");
+    assert_array_equals(load.window.loads.sort(), ["handler", "scripted"]);
+    assert_equals(load.window.scripted.naturalWidth, 1);
+});
+early("Preload links are used by what they announce", async (load, t) => {
+    const link = (as, kind, name, rest = "") => `<link rel=preload as=${as} href="${load.url(kind, name)}" onload="loads.push('${name}')" onerror="loads.push('error')" ${rest}>`;
+    await load.run(t, `<script>window.loads = []<\/script>${link("image", "image", "image")}${link("style", "style", "style")}${link("script", "script", "script")}
+        ${link("image", "image", "skipped", 'media="(min-width: 99999px)"')}${link("image", "image", "unknown", 'type="image/unknown"')}
+        <link rel=preload as=image imagesrcset="${load.url("image", "small")} 100w, ${load.url("image", "large")} 9000w" imagesizes="1px">
+        ${load.slow()}${load.image("image")}<link rel=stylesheet href="${load.url("style", "style")}">${load.script("script")}`);
+    load.early("image", "style", "script", "small");
+    load.never("skipped", "unknown", "large");
+    assert_array_equals(load.window.loads.sort(), ["image", "script", "style"]);
+    assert_array_equals(load.window.ran, ["slow", "script"]);
+});
+early("A preload that turns into a style sheet is requested once", async (load, t) => {
+    await load.run(t, `${load.slow()}<p>text</p><link rel=preload as=style href="${load.url("style", "style", { code: "p { color: rgb(4, 5, 6) }" })}" onload="this.onload = null; this.rel = 'stylesheet'">`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    load.requests = await load.log();
+    load.early("style");
+    assert_equals(load.window.getComputedStyle(load.window.document.querySelector("p")).color, "rgb(4, 5, 6)");
+});
+early("A preload added by a script loads and fails", async (load, t) => {
+    await load.run(t, load.slow());
+    const page = load.window.document;
+    const add = (name, status) => new Promise(resolve => {
+        const link = page.createElement("link");
+        link.rel = "preload";
+        link.as = "image";
+        link.onload = () => resolve("load");
+        link.onerror = () => resolve("error");
+        link.href = load.address("image", name, { status });
+        page.head.append(link);
+    });
+    assert_equals(await add("good", 200), "load");
+    assert_equals(await add("bad", 404), "error");
+});
+early("A script passes the images that wait for a connection", async (load, t) => {
+    const names = Array.from({ length: 16 }, (_, index) => `image${index}`);
+    await load.run(t, `${load.slow()}${names.map(name => `<img src="${load.url("image", name, { wait: 0.2 })}">`).join("")}${load.script("urgent")}`);
+    const order = load.requests.map(entry => entry.name);
+    assert_less_than(order.indexOf("urgent"), 12);
+    assert_equals(order.length, 18);
+});
+early("A page can go away while its requests run", async (load, t) => {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = `<script>const add = (tag, values) => document.head.append(Object.assign(document.createElement(tag), values));
+        add("script", { src: "${load.address("script", "dynamic", { wait: 1 })}" });
+        add("link", { rel: "stylesheet", href: "${load.address("style", "style", { wait: 1 })}" });
+        add("link", { rel: "preload", as: "script", href: "${load.address("script", "preloaded", { wait: 1 })}" });
+        parent.postMessage("ready", "*")<\/script>${load.script("parsed", { wait: 1 })}${load.script("ahead", { wait: 1 })}`;
+    const ready = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+    document.body.append(frame);
+    await ready;
+    await new Promise(resolve => setTimeout(resolve, 100));
+    frame.remove();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    load.requests = await load.log();
+    for (const name of ["dynamic", "style", "preloaded", "parsed", "ahead"])
+        assert_equals(load.count(name), 1, name);
+});
+early("Opening the document again drops what was requested", async (load, t) => {
+    await load.run(t, `${load.slow()}<script>document.open(); document.write("<p id=fresh>"); document.close()<\/script>${load.script("dropped", { wait: 0.3 })}`);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert_array_equals(load.window.ran.slice(0, 1), ["slow"]);
+});
+early("Preloads larger than the memory for them still fire their events", async (load, t) => {
+    await load.run(t, `${load.slow()}<link rel=preload as=script href="${load.url("script", "large", { size: 5 << 20 })}" onload="window.large = true">
+        <link rel=preload as=style href="${load.url("style", "swapped", { code: "body { color: rgb(1, 2, 3) }" })}" onload="this.onload = null; this.rel = 'stylesheet'"><p>text`);
+    await t.step_wait(() => load.window.large && load.window.getComputedStyle(load.window.document.body).color === "rgb(1, 2, 3)", "the events fire", 3000);
+});
+early("A script larger than the memory for early requests runs", async (load, t) => {
+    await load.run(t, `${load.slow()}${load.script("first", { size: 3 << 20 })}${load.script("second", { size: 3 << 20 })}${load.script("third")}
+        <link rel=stylesheet href="${load.url("style", "style", { code: "body { color: rgb(1, 2, 3) }" })}">`);
+    assert_array_equals(load.window.ran, ["slow", "first", "second", "third"]);
+    assert_equals(load.window.getComputedStyle(load.window.document.body).color, "rgb(1, 2, 3)");
+    for (const name of ["first", "second", "third", "style"])
+        assert_equals(load.count(name), 1, `${name} is requested once`);
+});
+</script>

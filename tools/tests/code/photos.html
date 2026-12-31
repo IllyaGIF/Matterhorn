@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Turned and large photos</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const corners = context => [[10, 10], [50, 10], [10, 50], [50, 50]].map(([x, y]) =>
+    [...context.getImageData(x, y, 1, 1).data].slice(0, 3).map(value => value > 128 ? 1 : 0).join("")).join(" ");
+const surface = (width = 60, height = 60) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas.getContext("2d");
+};
+const picture = async blob => {
+    const image = new Image();
+    image.src = URL.createObjectURL(blob);
+    await image.decode();
+    return image;
+};
+const drawn = (image, width = image.naturalWidth, height = image.naturalHeight) => {
+    const context = surface();
+    context.drawImage(image, 0, 0, width, height, 0, 0, 60, 60);
+    return corners(context);
+};
+const photo = async orientation => {
+    const context = surface(80, 40);
+    for (const [index, color] of ["#f00", "#0f0", "#00f", "#ff0"].entries()) {
+        context.fillStyle = color;
+        context.fillRect(index % 2 * 40, (index >> 1) * 20, 40, 20);
+    }
+    const blob = await new Promise(resolve => context.canvas.toBlob(resolve, "image/jpeg", 0.95));
+    const segment = [0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0];
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return new Blob([bytes.subarray(0, 2), new Uint8Array(segment), bytes.subarray(2)], { type: "image/jpeg" });
+};
+const turned = ["100 010 001 110", "010 100 110 001", "110 001 010 100", "001 110 100 010", "100 001 010 110", "001 100 110 010", "110 010 001 100", "010 110 100 001"];
+
+for (const [index, expected] of turned.entries()) {
+    promise_test(async () => {
+        const blob = await photo(index + 1), image = await picture(blob);
+        const size = index < 4 ? [80, 40] : [40, 80];
+        assert_array_equals([image.naturalWidth, image.naturalHeight], size);
+        assert_equals(drawn(image), expected);
+        const bitmap = await createImageBitmap(blob);
+        assert_array_equals([bitmap.width, bitmap.height], size);
+        assert_equals(drawn(bitmap, bitmap.width, bitmap.height), expected);
+    }, `EXIF orientation ${index + 1}`);
+}
+
+const checksums = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let bit = 0; bit < 8; ++bit)
+        value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    return value;
+});
+const chunk = (name, data) => {
+    const bytes = new Uint8Array(data.length + 12), view = new DataView(bytes.buffer);
+    view.setUint32(0, data.length);
+    bytes.set(new TextEncoder().encode(name), 4);
+    bytes.set(data, 8);
+    let sum = 0xffffffff;
+    for (let index = 4; index < data.length + 8; ++index)
+        sum = checksums[(sum ^ bytes[index]) & 255] ^ (sum >>> 8);
+    view.setUint32(data.length + 8, ~sum >>> 0);
+    return bytes;
+};
+promise_test(async () => {
+    const width = 3000, height = 2000, rows = new Uint8Array((width + 1) * height);
+    for (let y = 0; y < height; ++y)
+        rows.fill(255, y * (width + 1) + 1 + (y < height / 2 ? width / 2 : 0), y * (width + 1) + 1 + (y < height / 2 ? width : width / 2));
+    const packed = new Uint8Array(await new Response(new Blob([rows]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+    const header = new Uint8Array([0, 0, width >> 8, width & 255, 0, 0, height >> 8, height & 255, 8, 0, 0, 0, 0]);
+    const blob = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", packed), chunk("IEND", new Uint8Array())], { type: "image/png" });
+    const image = await picture(blob), expected = "000 111 111 000";
+    assert_equals(drawn(image), expected);
+    assert_equals(drawn(image, 1500, 1000), "000 000 000 000");
+    const bitmap = await createImageBitmap(blob);
+    assert_array_equals([bitmap.width, bitmap.height], [width, height]);
+    assert_equals(drawn(bitmap, width, height), expected);
+    const small = await createImageBitmap(blob, { resizeWidth: 300 });
+    assert_array_equals([small.width, small.height], [300, 200]);
+    assert_equals(drawn(small, 300, 200), expected);
+}, "A photo larger than any canvas is drawn at its own size");
+</script>

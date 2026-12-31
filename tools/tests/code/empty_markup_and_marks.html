@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Empty markup in the html element and reserved mark names</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+test(() => {
+    const root = document.createElement("html");
+    for (const markup of ["", null, " "]) {
+        root.innerHTML = markup;
+        assert_equals(root.innerHTML, "<head></head><body></body>");
+    }
+    const box = document.createElement("div");
+    box.innerHTML = "x";
+    box.innerHTML = "";
+    assert_equals(box.childNodes.length, 0);
+}, "Empty markup gives the html element a head and a body");
+test(() => {
+    for (const name of ["navigationStart", "loadEventEnd"]) {
+        assert_throws_dom("SyntaxError", () => performance.mark(name));
+        assert_throws_dom("SyntaxError", () => new PerformanceMark(name));
+    }
+    assert_equals(performance.mark("own").name, "own");
+}, "Names of navigation timestamps cannot be marks");
+</script>

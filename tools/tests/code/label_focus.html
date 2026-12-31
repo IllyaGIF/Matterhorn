@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Focus rings after a press on a label</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+const enter = "\uE007";
+const setup = (t, markup) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    t.add_cleanup(() => holder.remove());
+    return name => holder.querySelector(name);
+};
+const ringed = element => element.matches(":focus-visible");
+
+for (const [name, markup] of [
+    ["beside its checkbox", `<input type="checkbox" id="target"><label for="target">press</label>`],
+    ["around its checkbox", `<label><input type="checkbox" id="target"> <span>press</span></label>`],
+    ["of a radio button", `<input type="radio" id="target"><label for="target">press</label>`],
+]) {
+    promise_test(async t => {
+        const find = setup(t, markup), box = find("#target");
+        await test_driver.click(find("span") || find("label"));
+        assert_true(box.checked);
+        assert_equals(document.activeElement, box);
+        assert_false(ringed(box));
+        assert_equals(getComputedStyle(box).outlineStyle, "none");
+    }, `A press on a label ${name} shows no ring`);
+}
+
+promise_test(async t => {
+    const find = setup(t, `<input id="target"><label for="target">press</label>`);
+    await test_driver.click(find("label"));
+    assert_equals(document.activeElement, find("#target"));
+    assert_true(ringed(find("#target")));
+}, "A press on the label of a text field shows a ring");
+
+promise_test(async t => {
+    const find = setup(t, `<input id="field"><input type="checkbox" id="target"><label for="target">press</label>`);
+    const field = find("#field"), box = find("#target"), label = find("label");
+    field.addEventListener("keydown", () => label.click(), { once: true });
+    await test_driver.send_keys(field, enter);
+    assert_equals(document.activeElement, box);
+    assert_true(box.checked);
+    assert_true(ringed(box));
+    box.blur();
+    await test_driver.click(label);
+    assert_equals(document.activeElement, box);
+    assert_false(ringed(box));
+}, "A key that presses a label shows a ring and a later press hides it");
+
+promise_test(async t => {
+    const find = setup(t, `<input id="field"><input type="checkbox" id="target"><label for="target">press</label>`);
+    const field = find("#field"), box = find("#target"), label = find("label");
+    label.addEventListener("mousedown", event => event.preventDefault());
+    await test_driver.send_keys(field, enter);
+    await test_driver.click(label);
+    assert_equals(document.activeElement, box);
+    assert_false(ringed(box));
+}, "A press shows no ring after typing even when its mousedown is cancelled");
+</script>

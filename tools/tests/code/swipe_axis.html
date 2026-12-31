@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>The axis of a swipe</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0 }
+.strip { height: 300px; width: 400px; overflow-x: scroll; overflow-y: hidden; white-space: nowrap }
+.strip div { display: inline-block; width: 300px; height: 280px }
+</style>
+<body>
+<script>
+const swipe = points => test_driver_internal.swipe(points);
+const setup = (t, tall, style = "") => {
+    const strip = document.createElement("div");
+    strip.className = "strip";
+    strip.style.cssText = style;
+    strip.innerHTML = "<div>1</div><div>2</div><div>3</div><div>4</div>";
+    document.body.append(strip);
+    const space = document.createElement("div");
+    space.style.height = tall ? "3000px" : "0";
+    document.body.append(space);
+    scrollTo(0, 0);
+    t.add_cleanup(() => { strip.remove(); space.remove(); scrollTo(0, 0); });
+    return strip;
+};
+const line = (angle, length) => {
+    const x = Math.cos(angle * Math.PI / 180), y = Math.sin(angle * Math.PI / 180), points = [];
+    for (let step = 0; step <= 10; ++step)
+        points.push([300 - x * length * step / 10, 250 - y * length * step / 10]);
+    return points;
+};
+const settled = () => new Promise(resolve => setTimeout(resolve, 100));
+for (const [angle, horizontal] of [[90, false], [60, false], [50, false], [40, false], [20, true], [0, true]]) {
+    promise_test(async t => {
+        const strip = setup(t, true);
+        await settled();
+        await swipe(line(angle, 150));
+        await settled();
+        if (horizontal) {
+            assert_greater_than(strip.scrollLeft, 50, "the strip moves");
+            assert_equals(scrollY, 0, "the page stays");
+        } else {
+            assert_equals(strip.scrollLeft, 0, "the strip stays");
+            assert_greater_than(scrollY, 50, "the page moves");
+        }
+    }, `A swipe at ${angle} degrees over a horizontal strip`);
+}
+promise_test(async t => {
+    const strip = setup(t, true);
+    await settled();
+    await swipe([[300, 250], [294, 243], [280, 225], [240, 210], [190, 200], [150, 195]]);
+    await settled();
+    assert_equals(strip.scrollLeft, 0);
+    assert_greater_than(scrollY, 20);
+}, "A swipe keeps the axis that it began with");
+promise_test(async t => {
+    const strip = setup(t, false);
+    await settled();
+    await swipe(line(40, 150));
+    await settled();
+    assert_greater_than(strip.scrollLeft, 50);
+}, "A leaning swipe moves the strip when nothing scrolls vertically");
+promise_test(async t => {
+    const strip = setup(t, true, "touch-action: pan-x");
+    await settled();
+    await swipe(line(40, 150));
+    await settled();
+    assert_greater_than(strip.scrollLeft, 50);
+    assert_equals(scrollY, 0);
+}, "A leaning swipe follows the only axis that touch-action allows");
+promise_test(async t => {
+    const strip = setup(t, true, "touch-action: pan-y");
+    await settled();
+    await swipe(line(10, 150));
+    await settled();
+    assert_equals(strip.scrollLeft, 0);
+    assert_equals(scrollY, 0);
+}, "A horizontal swipe is left to a page that forbids panning along it");
+</script>

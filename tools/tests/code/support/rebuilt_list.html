@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A list that is rebuilt again and again</title>
+<body>
+<ul id="list"></ul>
+<script>
+const options = new URLSearchParams(location.search);
+const passes = Number(options.get("passes")), kind = options.get("kind");
+const list = document.getElementById("list");
+const row = (step, index) => `<li class="row${index % 7}" data-id="${index}"><div class="view"><input type="checkbox"><label>item ${step} ${index}</label><button></button></div></li>`;
+const markup = step => Array.from({ length: 300 }, (_, index) => row(step, index)).join("");
+const rebuild = {
+    markup(step) { list.innerHTML = markup(step); },
+    scripted(step) {
+        list.innerHTML = markup(step);
+        for (const item of list.querySelectorAll("li, label"))
+            item.title = "read";
+    },
+    parsed(step) {
+        list.textContent = "";
+        for (let index = 0; index < 100; ++index)
+            list.append(new DOMParser().parseFromString(row(step, index), "text/html").body.firstChild);
+    },
+    varied(step) {
+        list.textContent = "";
+        for (let index = 0; index < 120; ++index) {
+            const tree = new DOMParser().parseFromString(`<kind${index}><?target data ${step}?><!--note--><![CDATA[text]]></kind${index}>`, "text/xml");
+            const type = document.implementation.createDocumentType(`kind${index}`, "public", "system");
+            tree.insertBefore(type, tree.firstChild).remove();
+            const item = document.createElement(`kind-${index}`);
+            item.attachShadow({ mode: "open" }).innerHTML = "<template><p>hidden</p></template><slot></slot>";
+            const attribute = document.createAttribute("data-step");
+            attribute.value = step;
+            item.setAttributeNode(attribute);
+            item.append(document.importNode(tree.lastChild, true), new Comment("note"), "text");
+            list.append(item);
+        }
+    },
+}[kind];
+const report = pass => fetch(`/pass?${pass}`, { method: "POST" });
+let step = 0;
+const work = async () => {
+    rebuild(++step);
+    if (step % 60 === 0)
+        await report(step / 60);
+    if (step < passes * 60)
+        setTimeout(work, 0);
+};
+onload = work;
+</script>
+</body>

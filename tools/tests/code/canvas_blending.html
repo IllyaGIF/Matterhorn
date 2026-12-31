@@ -1,0 +1,208 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Compositing and blending of a canvas</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const width = 120, height = 60;
+const make = (options) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas.getContext("2d", options);
+};
+const weights = {
+    copy: () => [1, 0], "source-over": s => [1, 1 - s], "source-in": (s, d) => [d, 0], "source-out": (s, d) => [1 - d, 0], "source-atop": (s, d) => [d, 1 - s],
+    "destination-over": (s, d) => [1 - d, 1], "destination-in": s => [0, s], "destination-out": s => [0, 1 - s], "destination-atop": (s, d) => [1 - d, s],
+    xor: (s, d) => [1 - d, 1 - s], lighter: () => [1, 1],
+};
+const hard = (s, d) => s <= 0.5 ? 2 * s * d : 1 - 2 * (1 - s) * (1 - d);
+const channels = {
+    multiply: (s, d) => s * d, screen: (s, d) => s + d - s * d, overlay: (s, d) => hard(d, s), darken: Math.min, lighten: Math.max,
+    "color-dodge": (s, d) => d === 0 ? 0 : s === 1 ? 1 : Math.min(1, d / (1 - s)), "color-burn": (s, d) => d === 1 ? 1 : s === 0 ? 0 : 1 - Math.min(1, (1 - d) / s),
+    "hard-light": hard, difference: (s, d) => Math.abs(s - d), exclusion: (s, d) => s + d - 2 * s * d,
+    "soft-light": (s, d) => s <= 0.5 ? d - (1 - 2 * s) * d * (1 - d) : d + (2 * s - 1) * ((d <= 0.25 ? ((16 * d - 12) * d + 4) * d : Math.sqrt(d)) - d),
+};
+const light = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+const range = color => Math.max(...color) - Math.min(...color);
+const setLight = (color, target) => {
+    let result = color.map(value => value + target - light(color));
+    const low = Math.min(...result), high = Math.max(...result);
+    if (low < 0)
+        result = result.map(value => target + (value - target) * target / (target - low));
+    if (high > 1)
+        result = result.map(value => target + (value - target) * (1 - target) / (high - target));
+    return result;
+};
+const setRange = (color, target) => color.map(value => range(color) ? (value - Math.min(...color)) * target / range(color) : 0);
+const colors = {
+    hue: (s, d) => setLight(setRange(s, range(d)), light(d)), saturation: (s, d) => setLight(setRange(d, range(s)), light(d)),
+    color: (s, d) => setLight(s, light(d)), luminosity: (s, d) => setLight(d, light(s)),
+};
+const modes = [...Object.keys(weights), ...Object.keys(channels), ...Object.keys(colors)];
+const whole = color => color.slice(0, 3).map(value => value / 255);
+const expected = (mode, source, backdrop) => {
+    const s = source[3], d = backdrop[3], from = whole(source), to = whole(backdrop);
+    let result, alpha;
+    if (weights[mode]) {
+        const [first, second] = weights[mode](s, d);
+        alpha = Math.min(1, s * first + d * second);
+        result = from.map((value, index) => Math.min(alpha, value * s * first + to[index] * d * second));
+    } else {
+        const mixed = channels[mode] ? from.map((value, index) => channels[mode](value, to[index])) : colors[mode](from, to);
+        alpha = s + d - s * d;
+        result = from.map((value, index) => value * s * (1 - d) + to[index] * d * (1 - s) + mixed[index] * s * d);
+    }
+    return [...result.map(value => value * 255), alpha * 255];
+};
+const css = color => `rgba(${color})`;
+const check = (context, x, y, value, message) => {
+    const [r, g, b, a] = context.getImageData(x, y, 1, 1).data, share = a / 255;
+    assert_array_approx_equals([r * share, g * share, b * share, a], value, 4, `${message} at ${x},${y}`);
+};
+const none = [0, 0, 0, 0];
+const pairs = [[[200, 40, 90, 1], [30, 120, 220, 1]], [[10, 230, 140, 0.6], [240, 60, 20, 0.8]], [[255, 0, 255, 1], [0, 255, 100, 0.4]], [[90, 90, 90, 0.8], [20, 30, 230, 1]]];
+const picture = color => {
+    const context = make();
+    context.fillStyle = css(color);
+    context.fillRect(0, 0, width, height);
+    return context.canvas;
+};
+const painters = {
+    "a rectangle"(context, color) { context.fillStyle = css(color); context.fillRect(40, 0, 40, 40); },
+    "a line"(context, color) { context.strokeStyle = css(color); context.lineWidth = 40; context.beginPath(); context.moveTo(40, 20); context.lineTo(80, 20); context.stroke(); },
+    "a disc"(context, color) { context.fillStyle = css(color); context.beginPath(); context.arc(60, 20, 24, 0, 7); context.fill(); },
+    "an image"(context, color) { context.drawImage(picture(color), 0, 0, 40, 40, 40, 0, 40, 40); },
+    "a pattern"(context, color) { context.fillStyle = context.createPattern(picture(color), "repeat"); context.fillRect(40, 0, 40, 40); },
+    "a gradient"(context, color) {
+        const gradient = context.createLinearGradient(0, 0, 120, 0);
+        gradient.addColorStop(0, css(color));
+        gradient.addColorStop(1, css(color));
+        context.fillStyle = gradient;
+        context.fillRect(40, 0, 40, 40);
+    },
+};
+for (const mode of modes) {
+    test(() => {
+        for (const [source, backdrop] of pairs) {
+            for (const [name, paint] of Object.entries(painters)) {
+                const context = make();
+                context.fillStyle = css(backdrop);
+                context.fillRect(0, 0, 60, 40);
+                context.globalCompositeOperation = mode;
+                assert_equals(context.globalCompositeOperation, mode);
+                paint(context, source);
+                check(context, 50, 20, expected(mode, source, backdrop), name);
+                check(context, 70, 20, expected(mode, source, none), name);
+                check(context, 10, 20, expected(mode, none, backdrop), name);
+                check(context, 100, 20, none, name);
+                check(context, 60, 55, none, name);
+            }
+        }
+    }, `${mode} of every kind of shape`);
+    test(() => {
+        const [source, backdrop] = pairs[1];
+        const context = make();
+        context.fillStyle = css(backdrop);
+        context.fillRect(0, 0, width, height);
+        context.beginPath();
+        context.moveTo(0, 0);
+        context.lineTo(60, 0);
+        context.lineTo(0, 60);
+        context.clip();
+        context.globalCompositeOperation = mode;
+        context.globalAlpha = 0.5;
+        context.fillStyle = css(source);
+        context.fillRect(0, 0, 20, height);
+        const half = [...source.slice(0, 3), source[3] / 2];
+        check(context, 10, 10, expected(mode, half, backdrop), "painted");
+        check(context, 30, 10, expected(mode, none, backdrop), "inside");
+        check(context, 80, 50, expected("copy", backdrop, none), "outside");
+    }, `${mode} inside of a clip`);
+}
+test(() => {
+    const context = make();
+    for (const value of ["opaque", "Copy", "over", "lighter ", "toString", "darker", ""]) {
+        context.globalCompositeOperation = value;
+        assert_equals(context.globalCompositeOperation, "source-over", value);
+    }
+    context.save();
+    context.globalCompositeOperation = "xor";
+    context.restore();
+    assert_equals(context.globalCompositeOperation, "source-over");
+}, "Unknown names are ignored");
+test(() => {
+    for (const mode of ["copy", "source-in", "source-out", "destination-in", "destination-atop"]) {
+        const context = make();
+        context.fillStyle = "red";
+        context.fillRect(0, 0, width, height);
+        context.globalCompositeOperation = mode;
+        context.fillStyle = "transparent";
+        context.fillRect(5, 5, 10, 10);
+        check(context, 10, 10, none, mode);
+        check(context, 100, 50, none, mode);
+        context.globalCompositeOperation = "source-over";
+        context.fillStyle = "red";
+        context.fillRect(0, 0, width, height);
+        context.globalCompositeOperation = mode;
+        context.fillStyle = "blue";
+        context.fillRect(500, 5, 10, 10);
+        check(context, 100, 50, none, mode);
+    }
+}, "Transparent and distant shapes erase what is around them");
+test(() => {
+    for (const paint of Object.values(painters)) {
+        for (const color of [[0, 0, 255, 1], [0, 0, 255, 0.5], [0, 0, 255, 0]]) {
+            const context = make();
+            context.fillStyle = "red";
+            context.fillRect(0, 0, width, height);
+            context.globalCompositeOperation = "clear";
+            paint(context, color);
+            check(context, 60, 20, none, "covered");
+            check(context, 10, 20, [255, 0, 0, 255], "beside");
+        }
+    }
+    const context = make();
+    context.fillStyle = "red";
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "clear";
+    context.font = "80px sans-serif";
+    context.fillText("\u2588", 0, 50);
+    check(context, 10, 20, none, "text");
+    check(context, 110, 20, [255, 0, 0, 255], "text");
+}, "The clear mode erases what a shape covers whatever its color is");
+test(() => {
+    const draw = (paint, erases, name) => {
+        for (const mode of ["copy", "source-in", "source-over", "clear"]) {
+            const context = make();
+            context.fillStyle = "red";
+            context.fillRect(0, 0, width, height);
+            context.globalCompositeOperation = mode;
+            paint(context);
+            check(context, 100, 50, erases && (mode === "copy" || mode === "source-in") ? none : [255, 0, 0, 255], `${name} ${mode}`);
+        }
+    };
+    draw(context => context.fillText("", 5, 20), true, "no text");
+    draw(context => context.fillText(" ", 5, 20), true, "a space");
+    draw(context => context.fillRect(5, 5, 0, 10), true, "a rectangle without width");
+    draw(context => { context.fillStyle = context.createLinearGradient(0, 0, 9, 0); context.fillRect(0, 0, 9, 9); }, true, "a gradient without stops");
+    draw(context => { context.beginPath(); context.fill(); }, false, "no path");
+    draw(context => { context.beginPath(); context.stroke(); }, false, "no line");
+    draw(context => { context.beginPath(); context.moveTo(1, 1); context.lineTo(9, 9); context.fill(); }, false, "a filled line");
+    draw(context => { context.scale(0, 1); context.fillRect(0, 0, 9, 9); }, false, "a flat transform");
+    draw(context => context.drawImage(picture([0, 0, 0, 1]), 500, 500, 5, 5, 0, 0, 5, 5), false, "a part outside of an image");
+}, "Shapes without pixels");
+test(() => {
+    for (const mode of modes) {
+        const context = make({ alpha: false });
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 60, height);
+        context.globalCompositeOperation = mode;
+        context.fillStyle = "rgba(0, 0, 255, 0.5)";
+        context.fillRect(30, 0, 60, height);
+        for (let x = 5; x < width; x += 30)
+            assert_equals(context.getImageData(x, 5, 1, 1).data[3], 255, `${mode} ${x}`);
+    }
+}, "A canvas without alpha stays opaque");
+</script>

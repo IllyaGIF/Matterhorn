@@ -1,0 +1,353 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The window object, its navigations and its origins</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+var declared = "var";
+let lexical = "let";
+function declaredFunction() {}
+const self_ = window;
+const sameOrigin = new URL("support/window_peer.html", location);
+const otherOrigin = new URL(sameOrigin);
+otherOrigin.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+const outcome = action => {
+    try {
+        const value = action();
+        return typeof value === "object" && value !== null || typeof value === "function" ? typeof value : String(value);
+    } catch (error) {
+        return error.name;
+    }
+};
+let serial = 0;
+const message = accept => new Promise(resolve => addEventListener("message", function listen(event) {
+    if (accept(event)) {
+        removeEventListener("message", listen);
+        resolve(event.data);
+    }
+}));
+const ready = (target, query) => message(event => event.source === target() && event.data.ready === query);
+const ask = async (target, code) => {
+    const id = ++serial, answered = message(event => event.data.id === id);
+    target.postMessage({ id, code }, "*");
+    return (await answered).answer;
+};
+const address = (base, query) => Object.assign(new URL(base), { search: query }).href;
+const openFrame = async (t, base, attributes = {}, query = "?" + ++serial) => {
+    const frame = document.createElement("iframe");
+    for (const name in attributes)
+        frame.setAttribute(name, attributes[name]);
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+    await loaded;
+    return frame;
+};
+const go = async (frame, base, query = "?" + ++serial) => {
+    const loaded = ready(() => frame.contentWindow, query);
+    frame.src = address(base, query);
+    await loaded;
+};
+const crossKeys = ["blur", "close", "closed", "focus", "frames", "length", "location", "opener", "parent", "postMessage", "self", "top", "window"];
+const refuses = (target, name) => {
+    const actions = {
+        "document": () => target.document,
+        "secret": () => target.secret,
+        "eval": () => target.eval,
+        "Function": () => target.Function,
+        "localStorage": () => target.localStorage,
+        "name": () => target.name,
+        "frameElement": () => target.frameElement,
+        "constructor": () => target.constructor,
+        "a symbol": () => target[Symbol("x")],
+        "a missing index": () => target[9],
+        "writing": () => { target.secret = 1; },
+        "writing a readable key": () => { target.closed = 1; },
+        "in": () => "secret" in target,
+        "delete": () => { "use strict"; delete target.secret; },
+        "defineProperty": () => Object.defineProperty(target, "secret", { value: 1 }),
+        "getOwnPropertyDescriptor": () => Object.getOwnPropertyDescriptor(target, "secret"),
+        "Reflect.get": () => Reflect.get(target, "document"),
+        "Reflect.set": () => Reflect.set(target, "secret", 1),
+        "a getter of ours": () => Object.getOwnPropertyDescriptor(window, "document").get.call(target),
+        "location.href": () => target.location.href,
+        "location.toString": () => String(target.location),
+        "location.assign": () => target.location.assign,
+        "location.reload": () => target.location.reload,
+    };
+    for (const action in actions)
+        assert_equals(outcome(actions[action]), "SecurityError", `${name}: ${action}`);
+};
+const allows = (target, name) => {
+    assert_true(target.window === target && target.self === target && target.frames === target, name);
+    assert_equals(target.closed, false, name);
+    assert_equals(typeof target.length, "number", name);
+    for (const key of ["postMessage", "focus", "blur", "close"])
+        assert_equals(typeof target[key], "function", `${name}: ${key}`);
+    assert_equals(target.then, undefined, name);
+    for (const symbol of [Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable])
+        assert_equals(target[symbol], undefined, name);
+    assert_equals(Object.getPrototypeOf(target), null, name);
+    assert_true(Reflect.isExtensible(target), name);
+    for (const change of [() => Reflect.setPrototypeOf(target, {}), () => Object.setPrototypeOf(target, {}), () => Reflect.preventExtensions(target), () => Object.freeze(target)])
+        assert_equals(outcome(change), "SecurityError", name);
+    const keys = Reflect.ownKeys(target);
+    assert_equals(keys.filter(key => typeof key === "string" && !/^\d+$/.test(key) && key !== "then").sort().join(), crossKeys.join(), name);
+    assert_equals(Object.keys(target).filter(key => !/^\d+$/.test(key)).length, 0, name);
+    const closed = Object.getOwnPropertyDescriptor(target, "closed"), post = Object.getOwnPropertyDescriptor(target, "postMessage");
+    assert_true(closed.configurable && !closed.enumerable && typeof closed.get === "function" && closed.set === undefined, name);
+    assert_true(post.configurable && !post.enumerable && !post.writable && typeof post.value === "function", name);
+};
+
+test(() => {
+    const sloppy = Function("return this")();
+    for (const value of [self, frames, globalThis, sloppy, document.defaultView, window.window, window.self, (0, eval)("this"), top === parent ? parent : window])
+        assert_true(value === window);
+    assert_equals(window.closed, false);
+    let seen;
+    const listen = function (event) { seen = this === window && event.currentTarget === window && event.target === window; };
+    addEventListener("note", listen);
+    dispatchEvent(new Event("note"));
+    assert_true(seen);
+    assert_equals(Object.prototype.toString.call(window), "[object Window]");
+    assert_true(window instanceof Window && window instanceof EventTarget && Object.getPrototypeOf(window) === Window.prototype);
+}, "Every name of the window gives the same object");
+
+test(() => {
+    assert_equals(window.declared, "var");
+    window.declared = "changed";
+    assert_equals(declared, "changed");
+    assert_equals(window.lexical, undefined);
+    assert_equals(typeof window.declaredFunction, "function");
+    assert_equals(Object.getOwnPropertyDescriptor(window, "declared").configurable, false);
+    assert_equals(outcome(() => { "use strict"; delete window.declared; }), "TypeError");
+    window.assigned = 1;
+    assert_equals(assigned, 1);
+    assert_true("assigned" in window && delete window.assigned && !("assigned" in window));
+    assert_equals(typeof neverDeclared, "undefined");
+    assert_equals(window.neverDeclared, undefined);
+    assert_throws_js(ReferenceError, () => neverDeclared);
+    assert_throws_js(ReferenceError, () => { "use strict"; neverDeclared = 1; });
+    Function("neverDeclaredEither = 5")();
+    assert_equals(window.neverDeclaredEither, 5);
+    assert_true(Object.keys(window).includes("neverDeclaredEither"));
+    delete window.neverDeclaredEither;
+}, "Variables and properties of the window are the same");
+
+test(() => {
+    let count = 0;
+    Object.defineProperty(window, "counted", { configurable: true, get() { ++count; return this === window; }, set(value) { count = value; } });
+    assert_true(window.counted && counted);
+    window.counted = 10;
+    assert_equals(count, 10);
+    delete window.counted;
+    Object.defineProperty(window, "constant", { value: 1, writable: false, configurable: true });
+    assert_equals(outcome(() => { "use strict"; window.constant = 2; }), "TypeError");
+    assert_equals(constant, 1);
+    delete window.constant;
+    assert_equals(outcome(() => Object.preventExtensions(window)), "TypeError");
+    assert_equals(outcome(() => Object.freeze(window)), "TypeError");
+    assert_true(Reflect.isExtensible(window) && !Reflect.preventExtensions(window));
+    assert_true(Reflect.setPrototypeOf(window, Object.getPrototypeOf(window)) && !Reflect.setPrototypeOf(window, {}) && !Reflect.setPrototypeOf(window, null));
+    assert_throws_js(TypeError, () => Object.setPrototypeOf(window, {}));
+    for (const key of ["window", "document", "location", "top"])
+        assert_equals(Object.getOwnPropertyDescriptor(window, key).configurable, false, key);
+}, "Definitions, freezing and the prototype of the window");
+
+test(() => {
+    Reflect.defineProperty(window, "7", { value: 1, configurable: true });
+    assert_equals(window[7], undefined);
+    Reflect.set(window, "7", 1);
+    assert_equals(window[7], undefined);
+    assert_false("7" in window);
+    for (const index of [0, 7]) {
+        assert_throws_js(TypeError, () => { "use strict"; window[index] = 1; });
+        assert_throws_js(TypeError, () => Object.defineProperty(window, index, { value: 1 }));
+    }
+}, "Indices of the window belong to frames");
+
+test(() => {
+    assert_throws_js(TypeError, () => Object.setPrototypeOf(Window.prototype, {}));
+    assert_false(Reflect.setPrototypeOf(Window.prototype, null));
+}, "The prototype of Window.prototype is fixed");
+
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin, { name: "childName" }), inner = frame.contentWindow;
+    assert_true(window.childName === inner && window[0] !== undefined && frames.childName === inner);
+    assert_equals(window.length, document.querySelectorAll("iframe").length);
+    assert_throws_js(TypeError, () => { "use strict"; delete window[0]; });
+    assert_false(Reflect.deleteProperty(window, 0));
+    assert_true(Array.from({ length: window.length }, (_, index) => window[index]).includes(inner));
+    assert_true(inner.parent === window && inner.top === top && inner.frameElement === frame);
+    assert_true(inner.window === inner && inner.self === inner && inner.Function("return this")() === inner && inner.document.defaultView === inner);
+    assert_true(inner.eval("this") === inner && inner.eval("window") === inner && inner.eval("parent") === window);
+    assert_true(inner instanceof inner.Window && !(inner instanceof Window));
+    const element = document.body.appendChild(document.createElement("i"));
+    element.id = "childName";
+    assert_true(window.childName === inner);
+    element.id = "elementName";
+    assert_true(window.elementName === element && elementName === element);
+    window.elementName = "shadowed";
+    assert_equals(elementName, "shadowed");
+    delete window.elementName;
+    element.remove();
+    assert_equals(window.elementName, undefined);
+    inner.added = 1;
+    assert_equals(inner.eval("added"), 1);
+    inner.name = "renamed";
+    assert_equals(inner.name, "renamed");
+}, "Frames by index and name, and their own windows");
+
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin, {}, "?first"), inner = frame.contentWindow;
+    const read = inner.readGlobals, former = inner.document, formerFunction = inner.Function;
+    inner.left = 1;
+    await go(frame, sameOrigin, "?second");
+    assert_true(frame.contentWindow === inner && inner.window === inner && inner.document !== former);
+    assert_equals(inner.secret, "secret of ?second");
+    assert_equals(inner.left, undefined);
+    assert_true(inner.Function !== formerFunction);
+    assert_equals(read()[0], "secret of ?first");
+    assert_equals(inner.readGlobals().join(), "secret of ?second,string,true");
+    assert_equals(await ask(inner, "parent === top.window && self === window"), true);
+}, "The window stays the same object across a navigation");
+
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin), former = frame.contentDocument;
+    assert_true(former.defaultView === frame.contentWindow);
+    await go(frame, sameOrigin);
+    assert_equals(former.defaultView, null);
+}, "A document that was left has no window");
+
+promise_test(async t => {
+    const frame = await openFrame(t, sameOrigin), inner = frame.contentWindow;
+    const escape = inner.eval("(name => window[name])"), own = inner.eval("(() => secret)"), former = inner.document, location_ = inner.location;
+    assert_equals(typeof escape("document"), "object");
+    await go(frame, otherOrigin);
+    assert_true(frame.contentWindow === inner);
+    assert_equals(frame.contentDocument, null);
+    refuses(inner, "after leaving the origin");
+    allows(inner, "after leaving the origin");
+    for (const name of ["document", "secret", "eval", "localStorage"])
+        assert_equals(outcome(() => escape(name)), "SecurityError", `code of the former document: ${name}`);
+    assert_true(own().startsWith("secret of "));
+    assert_equals(await ask(inner, "secret === undefined"), false);
+    await go(frame, sameOrigin, "?back");
+    assert_true(frame.contentWindow === inner);
+    assert_equals(inner.secret, "secret of ?back");
+}, "Leaving the origin closes the window to its former friends and coming back opens it");
+
+promise_test(async t => {
+    const frame = await openFrame(t, otherOrigin), inner = frame.contentWindow;
+    refuses(inner, "another host");
+    allows(inner, "another host");
+    let error;
+    try { inner.document; } catch (caught) { error = caught; }
+    assert_true(error instanceof DOMException && error.code === 18);
+    assert_true(inner.parent === window && inner.top === top && inner.opener === null);
+    for (const code of ["parent.document", "parent.secret", "parent.declared", "parent.eval", "top.document", "parent.frames[0].document === undefined", "parent.location.href", "parent.frameElement",
+        "Object.defineProperty(parent, 'x', { value: 1 })", "parent.x = 1", "'x' in parent", "Reflect.get(parent, 'document')", "parent.constructor", "parent.window.window.document"])
+        assert_true(["SecurityError", false].includes(await ask(inner, code)), code);
+    assert_equals(await ask(inner, "frameElement"), null);
+    assert_equals(await ask(inner, "parent.closed === false && parent.parent === parent.top && Object.getPrototypeOf(parent) === null"), true);
+    assert_equals(window.x, undefined);
+}, "A window of another host");
+
+promise_test(async t => {
+    const first = await openFrame(t, sameOrigin, { sandbox: "allow-scripts" }), second = await openFrame(t, sameOrigin, { sandbox: "allow-scripts" });
+    refuses(first.contentWindow, "sandbox");
+    allows(first.contentWindow, "sandbox");
+    assert_equals(await ask(first.contentWindow, "parent.document"), "SecurityError");
+    assert_equals(await ask(first.contentWindow, `Array.from({ length: parent.length }, (_, index) => { if (parent[index] === window) return "self"; try { parent[index].document; return "open"; } catch (error) { return error.name; } }).includes("open")`), false);
+    assert_equals(await ask(first.contentWindow, "self.origin"), "null");
+    const friendly = await openFrame(t, sameOrigin, { sandbox: "allow-scripts allow-same-origin" });
+    assert_equals(outcome(() => friendly.contentWindow.document), "object");
+    first.contentWindow.location = address(sameOrigin, "?assigned");
+    await ready(() => first.contentWindow, "?assigned");
+    refuses(first.contentWindow, "sandbox after a navigation");
+}, "Sandboxed windows belong to nobody");
+
+promise_test(async t => {
+    const outer = await openFrame(t, otherOrigin), middle = outer.contentWindow;
+    const load = (base, name) => ask(middle, `new Promise(resolve => { const frame = document.createElement("iframe"); frame.name = "${name}"; frame.onload = () => resolve(length); frame.src = "${address(base, "?" + name)}"; document.body.append(frame); })`);
+    assert_equals(await load(sameOrigin, "ours"), 1);
+    assert_equals(await load(otherOrigin, "theirs"), 2);
+    assert_equals(middle.length, 2);
+    assert_equals(middle[0].secret, "secret of ?ours");
+    assert_true(middle.ours === middle[0] && middle[0].parent === middle && middle[0].top === top);
+    assert_true(middle.theirs === middle[1]);
+    refuses(middle, "the middle frame");
+    refuses(middle[1], "the frame of the other host");
+    assert_equals(outcome(() => middle[0].parent.document), "SecurityError");
+    assert_equals(outcome(() => middle[0].eval("parent.document")), "SecurityError");
+    assert_true(middle[0].eval("top") === top && middle[0].eval("parent.parent") === window);
+    assert_equals(outcome(() => middle[0].eval("top.document")), "object");
+    assert_equals(outcome(() => middle[0].frameElement), "null");
+    assert_equals(await ask(middle, `(() => { try { return typeof frames.ours.document; } catch (error) { return error.name; } })()`), "SecurityError");
+    assert_equals(await ask(middle, `frames.theirs.secret`), "secret of ?theirs");
+}, "A frame in a frame is judged by its own origin");
+
+promise_test(async t => {
+    const same = await openFrame(t, sameOrigin), other = await openFrame(t, otherOrigin);
+    const sameWindow = same.contentWindow, otherWindow = other.contentWindow, held = sameWindow.document;
+    same.remove();
+    other.remove();
+    assert_true(same.contentWindow === null && other.contentWindow === null);
+    for (const target of [sameWindow, otherWindow]) {
+        assert_equals(target.closed, true);
+        assert_equals(target.parent, null);
+        assert_equals(target.top, null);
+        assert_equals(target.length, 0);
+        assert_equals(target.opener, null);
+    }
+    assert_true(held.body !== null);
+    assert_true(sameWindow.window === sameWindow && sameWindow.document === held);
+    assert_equals(outcome(() => otherWindow.document), "SecurityError");
+    otherWindow.postMessage("lost", "*");
+}, "Windows of removed frames");
+
+promise_test(async t => {
+    const opened = window.open(address(sameOrigin, "?opened"));
+    t.add_cleanup(() => opened.close());
+    await ready(() => opened, "?opened");
+    assert_true(opened.opener === window && opened.parent === opened && opened.top === opened && !opened.closed);
+    assert_equals(opened.secret, "secret of ?opened");
+    opened.location = address(otherOrigin, "?moved");
+    await ready(() => opened, "?moved");
+    refuses(opened, "an opened window that left");
+    assert_true(opened.opener === window);
+    assert_equals(await ask(opened, "opener.document"), "SecurityError");
+    opened.close();
+    assert_equals(opened.closed, true);
+    await new Promise(resolve => t.step_timeout(resolve, 300));
+    opened.close();
+    assert_equals(opened.closed, true);
+    assert_not_equals(outcome(() => opened.document), "object");
+    assert_equals(window.open(address(sameOrigin, "?apart"), "_blank", "noopener"), null);
+}, "Opened windows, their closing and noopener");
+
+promise_test(async t => {
+    const same = await openFrame(t, sameOrigin), other = await openFrame(t, otherOrigin);
+    try { document.domain = location.hostname; } catch {}
+    try { same.contentWindow.eval("document.domain = document.domain"); } catch {}
+    await ask(other.contentWindow, "document.domain = document.domain");
+    refuses(other.contentWindow, "another host with document.domain");
+    assert_equals(await ask(other.contentWindow, "parent.document"), "SecurityError");
+    for (const domain of ["", "com", location.hostname + ".com", otherOrigin.hostname])
+        assert_equals(outcome(() => { document.domain = domain; }), "SecurityError", domain);
+    refuses(other.contentWindow, "another host after refused domains");
+}, "document.domain does not open another host");
+promise_test(async t => {
+    const frame = await openFrame(t, otherOrigin), target = frame.contentWindow;
+    await ask(target, "document.body.append(Object.assign(document.createElement('iframe'), { name: 'kid' }))");
+    const kid = target[0];
+    assert_true(kid === target.kid && kid === target[0].self);
+    assert_true(kid.parent === target && kid.top === window.top);
+    assert_equals(outcome(() => kid.document), "SecurityError");
+    assert_equals(await ask(target, "frames[0].mark = 5; [frames[0].mark, kid.mark, kid.document.URL].join()"), "5,5,about:blank");
+    assert_true(target[0] === kid && target.kid === kid);
+    assert_equals(outcome(() => kid.mark), "SecurityError");
+}, "An empty frame inside a foreign window belongs to that window");
+</script>

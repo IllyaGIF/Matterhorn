@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Relatively positioned text above positioned boxes that precede it</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+.button { position: relative; width: 200px; height: 40px; font: 20px/40px sans-serif }
+.button::before { content: ""; position: absolute; inset: 0; background: #06c }
+.button span { position: relative }
+</style>
+<div class="button" id="plain"><span>Search</span></div>
+<div class="button" id="nested"><span><b>Se</b>arch</span></div>
+<div class="button" id="still"><i>Search</i></div>
+<div class="button" id="later"><span>Search</span><em style="position: absolute; inset: 0"></em></div>
+<div class="button" id="lower"><span style="z-index: -1">Search</span></div>
+<script>
+const top_at = id => {
+    const box = document.getElementById(id).getBoundingClientRect();
+    return document.elementFromPoint(box.left + 6, box.top + 20).tagName;
+};
+test(() => assert_equals(top_at("plain"), "SPAN"), "Text covers the background of the button");
+test(() => assert_equals(top_at("nested"), "B"), "Elements inside the text are found too");
+test(() => assert_equals(top_at("still"), "DIV"), "Text without a position stays below");
+test(() => assert_equals(top_at("later"), "EM"), "Boxes that follow cover the text");
+test(() => assert_equals(top_at("lower"), "DIV"), "A negative level keeps the text below");
+</script>

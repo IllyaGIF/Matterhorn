@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Promises between event listeners</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const observe = (target, type, order) => {
+    for (const name of ["a", "b"]) {
+        target.addEventListener(type, () => {
+            order.push(name);
+            Promise.resolve().then(() => order.push(`${name}-promise`));
+        });
+    }
+};
+const settled = target => new Promise(resolve => target.addEventListener("loadend", () => setTimeout(resolve, 0)));
+
+promise_test(async () => {
+    const reader = new FileReader(), order = [];
+    observe(reader, "load", order);
+    const done = settled(reader);
+    reader.readAsText(new Blob(["text"]));
+    await done;
+    assert_array_equals(order, ["a", "a-promise", "b", "b-promise"]);
+}, "Promises run after each listener of an event of the browser");
+
+test(() => {
+    const order = [];
+    observe(document.body, "click", order);
+    document.body.click();
+    assert_array_equals(order, ["a", "b"]);
+}, "Promises wait while the script which sent the event is running");
+
+promise_test(async () => {
+    const order = [], target = new EventTarget();
+    observe(target, "test", order);
+    await new Promise(resolve => setTimeout(() => {
+        target.dispatchEvent(new Event("test"));
+        order.push("end");
+        resolve();
+    }, 0));
+    await null;
+    assert_array_equals(order, ["a", "b", "end", "a-promise", "b-promise"]);
+}, "A script called by a timer also finishes before promises");
+
+promise_test(async t => {
+    const source = "const order = [];" + ["a", "b"].map(name => `addEventListener("message", () => { order.push("${name}"); Promise.resolve().then(() => order.push("${name}-promise")); });`).join("")
+        + "addEventListener('message', () => postMessage(order));";
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    t.add_cleanup(() => { worker.terminate(); URL.revokeObjectURL(url); });
+    const answer = new Promise(resolve => worker.onmessage = event => resolve(event.data));
+    worker.postMessage(0);
+    assert_array_equals(await answer, ["a", "a-promise", "b", "b-promise"]);
+}, "Promises run after each listener in a worker");
+</script>

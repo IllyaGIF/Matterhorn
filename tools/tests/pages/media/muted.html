@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The muted state of media</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>
+body { margin: 0; }
+video { display: block; width: 400px; height: 200px; background: #000; }
+</style>
+<body>
+<script>
+const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+const press = (x, y) => test_driver_internal.click(document.body, { x, y });
+promise_test(async t => {
+    console.log("MH-DRIVE " + JSON.stringify([location.href, "media virtual"]));
+    const video = document.createElement("video");
+    for (let attempt = 0; !video.canPlayType("video/mp4") && attempt < 100; ++attempt)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    let changes = 0;
+    video.addEventListener("volumechange", () => ++changes);
+    video.controls = true;
+    video.src = "/media/movie_5.mp4";
+    document.body.append(video);
+    t.add_cleanup(() => video.remove());
+    await once(video, "loadedmetadata");
+    assert_false(video.muted);
+    video.setAttribute("muted", "");
+    assert_true(video.muted);
+    video.removeAttribute("muted");
+    assert_false(video.muted);
+    video.defaultMuted = true;
+    assert_true(video.muted);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert_equals(changes, 0);
+    const changed = once(video, "volumechange");
+    await press(400 - 72, 176);
+    await changed;
+    assert_false(video.muted);
+    assert_true(video.defaultMuted);
+    video.defaultMuted = false;
+    video.defaultMuted = true;
+    assert_false(video.muted);
+    assert_equals(changes, 1);
+}, "The attribute is the default until the viewer or a script chooses");
+</script>

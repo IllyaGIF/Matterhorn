@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scripts and modules inside workers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const address = (t, source) => {
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    t.add_cleanup(() => URL.revokeObjectURL(url));
+    return url;
+};
+const answer = (t, source, options) => new Promise((resolve, reject) => {
+    const worker = new Worker(address(t, source), options);
+    t.add_cleanup(() => worker.terminate());
+    worker.onmessage = event => resolve(event.data);
+    worker.onerror = event => {
+        event.preventDefault();
+        reject(new Error(event.message));
+    };
+});
+
+promise_test(async t => {
+    const first = address(t, "var order = ['first']; const hidden = 5;");
+    const second = address(t, "order.push('second', hidden);");
+    assert_equals(await answer(t, `importScripts(${JSON.stringify(first)}, ${JSON.stringify(second)}); postMessage(order.join())`), "first,second,5");
+}, "Scripts are run in order in the worker's own scope");
+
+promise_test(async t => {
+    const missing = JSON.stringify(location.origin + "/no/such/script.js");
+    assert_equals(await answer(t, `try { importScripts(${missing}); postMessage("loaded"); } catch (error) { postMessage(error.name); }`), "NetworkError");
+}, "A missing script is a network error");
+
+promise_test(async t => {
+    const broken = address(t, "throw new RangeError('inside');");
+    assert_equals(await answer(t, `try { importScripts(${JSON.stringify(broken)}); } catch (error) { postMessage(error.name + error.message); }`), "RangeErrorinside");
+}, "An error of the script reaches the caller");
+
+promise_test(async t => {
+    assert_equals(await answer(t, `try { importScripts("http://["); } catch (error) { postMessage(error.name); }`), "SyntaxError");
+}, "A wrong address is a syntax error");
+
+promise_test(async t => {
+    const part = address(t, "export let value = 1; export const raise = () => ++value;");
+    const result = await answer(t, `import { value, raise } from ${JSON.stringify(part)}; raise(); postMessage(value);`, { type: "module" });
+    assert_equals(result, 2);
+}, "A module worker imports modules");
+
+promise_test(async t => {
+    const part = address(t, "await null; export default 'ready';");
+    const result = await answer(t, `import(${JSON.stringify(part)}).then(module => postMessage(module.default));`);
+    assert_equals(result, "ready");
+}, "A classic worker imports modules on demand");
+
+promise_test(async t => {
+    assert_equals(await answer(t, `try { importScripts("data:text/javascript,"); } catch (error) { postMessage(error.name); }`, { type: "module" }), "TypeError");
+}, "A module worker has no script import");
+
+promise_test(async t => {
+    const names = await answer(t, `const names = ["URL", "URLSearchParams", "TextDecoder", "TextEncoder", "Blob", "File", "FileReader", "FileReaderSync", "FormData",
+        "Request", "Response", "Headers", "ReadableStream", "WritableStream", "TransformStream", "XMLHttpRequest", "WebSocket", "EventSource", "MessageChannel",
+        "ImageData", "AbortController", "structuredClone", "reportError", "queueMicrotask"];
+        postMessage(names.filter(name => typeof self[name] !== "function"));`);
+    assert_array_equals(names, []);
+}, "A worker has the data and network interfaces of a page");
+
+promise_test(async t => {
+    const result = await answer(t, `const request = new XMLHttpRequest();
+        request.open("GET", URL.createObjectURL(new Blob(["left right"])), false);
+        request.send();
+        const text = new FileReaderSync().readAsText(new Blob(["one ", new Uint8Array([116, 119, 111])]));
+        postMessage([request.status, request.responseText, text, new URL("../x?a=1#b", "http://a.test/b/c").searchParams.get("a")]);`);
+    assert_array_equals(result, [200, "left right", "one two", "1"]);
+}, "A worker reads files and addresses without waiting");
+
+promise_test(async t => {
+    const worker = new Worker(address(t, "onmessage = ({ data, ports }) => { ports[0].onmessage = ({ data }) => ports[0].postMessage(data * 2); data.reply.postMessage(ports[0] === data.port); };"));
+    t.add_cleanup(() => worker.terminate());
+    const reply = new MessageChannel(), relay = new MessageChannel();
+    const same = new Promise(resolve => reply.port1.onmessage = event => resolve(event.data));
+    worker.postMessage({ port: relay.port2, reply: reply.port2 }, [relay.port2, reply.port2]);
+    assert_true(await same);
+    const doubled = new Promise(resolve => relay.port1.onmessage = event => resolve(event.data));
+    relay.port1.postMessage(21);
+    assert_equals(await doubled, 42);
+}, "Ports connect a page and a worker");
+
+promise_test(async t => {
+    const worker = new Worker(address(t, "onmessage = async ({ data }) => postMessage([data.image.width, data.image.data[5], await data.file.text(), data.file.name, data.view.getUint8(0), data.large.length]);"));
+    t.add_cleanup(() => worker.terminate());
+    const result = new Promise(resolve => worker.onmessage = event => resolve(event.data));
+    const image = new ImageData(2, 1);
+    image.data[5] = 9;
+    worker.postMessage({ image, file: new File(["body"], "name.txt"), view: new DataView(new Uint8Array([1, 7]).buffer, 1), large: "x".repeat(3000000) });
+    assert_array_equals(await result, [2, 9, "body", "name.txt", 7, 3000000]);
+}, "Files, images, views and large messages reach a worker");
+
+promise_test(async t => {
+    const worker = new Worker("data:text/javascript,onerror = message => { postMessage([origin, message]); return true; }; setTimeout(() => { throw new DOMException('late', 'DataError'); });");
+    t.add_cleanup(() => worker.terminate());
+    const [origin, message] = await new Promise(resolve => worker.onmessage = event => resolve(event.data));
+    assert_equals(origin, "null");
+    assert_equals(message, "Uncaught DataError: late");
+}, "A data worker has its own origin and sees its errors first");
+
+test(() => {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    assert_throws_js(TypeError, () => memory.buffer.transfer());
+    assert_equals(memory.buffer.byteLength, 65536);
+    const previous = memory.buffer;
+    memory.grow(1);
+    assert_equals(previous.byteLength, 0);
+    assert_equals(memory.buffer.byteLength, 131072);
+}, "The memory of a WebAssembly module cannot be taken away");
+</script>

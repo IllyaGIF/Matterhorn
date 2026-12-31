@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+@keyframes shift { from { opacity: 0; } to { opacity: 1; margin-left: 9px; } }
+.moving * { animation: shift 50ms infinite; }
+.port { height: 60px; overflow: auto; }
+.tall { height: 400px; }
+</style>
+</head>
+<body>
+<div id="page" class="moving"></div>
+<script>
+const page = document.getElementById("page");
+
+promise_test(async () => {
+    page.innerHTML = '<div class="port"><div class="tall"></div><div class="port"><div class="tall"></div><p></p></div></div>';
+    const ports = page.querySelectorAll(".port");
+    const paragraph = page.querySelector("p");
+    for (let round = 0; round < 60; ++round) {
+        for (const port of ports)
+            port.scrollTop = 0;
+        const button = document.createElement("button");
+        paragraph.replaceChildren(button);
+        if (round % 2)
+            button.focus();
+        else
+            button.scrollIntoView({ block: "nearest" });
+        await new Promise(resolve => setTimeout(resolve, 7));
+        for (const port of ports)
+            assert_greater_than(port.scrollTop, 0);
+    }
+}, "Elements are revealed inside containers while animations move them");
+</script>
+</body>
+</html>

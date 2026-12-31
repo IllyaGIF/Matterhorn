@@ -1,0 +1,159 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Typing in form fields</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<body>
+<script>
+const enter = "\uE007", backspace = "\uE003";
+const names = ["keydown", "keypress", "beforeinput", "input", "keyup", "change", "submit", "click"];
+const describe = event => {
+    const parts = [event.type];
+    if (event instanceof KeyboardEvent)
+        parts.push(event.key, event.code, event.keyCode, event.charCode, event.which);
+    if (event instanceof InputEvent)
+        parts.push(event.inputType, event.data);
+    if (!event.isTrusted && event.type !== "change")
+        parts.push("untrusted");
+    return parts.join(" ");
+};
+const setup = (t, markup, stop) => {
+    const form = document.createElement("form");
+    form.action = "/unused";
+    form.innerHTML = markup;
+    document.body.append(form);
+    t.add_cleanup(() => form.remove());
+    const log = [];
+    for (const name of names) {
+        form.addEventListener(name, event => {
+            log.push(describe(event));
+            if (name === "submit" || name === stop)
+                event.preventDefault();
+        });
+    }
+    return { form, field: form.querySelector("input, textarea"), log };
+};
+const enterDown = "keydown Enter Enter 13 0 13", enterPress = "keypress Enter Enter 13 13 13", enterUp = "keyup Enter Enter 13 0 13";
+promise_test(async t => {
+    const { field, log } = setup(t, "<textarea></textarea>");
+    await test_driver.send_keys(field, "a" + enter + "Z");
+    assert_equals(field.value, "a\nZ");
+    assert_array_equals(log, ["keydown a KeyA 65 0 65", "keypress a KeyA 97 97 97", "beforeinput insertText a", "input insertText a", "keyup a KeyA 65 0 65",
+        enterDown, enterPress, "beforeinput insertLineBreak ", "input insertLineBreak ", enterUp,
+        "keydown Z KeyZ 90 0 90", "keypress Z KeyZ 90 90 90", "beforeinput insertText Z", "input insertText Z", "keyup Z KeyZ 90 0 90"]);
+}, "Letters and a line break in a textarea");
+for (const [stop, expected] of [["keydown", [enterDown, enterUp]], ["keypress", [enterDown, enterPress, enterUp]], ["beforeinput", [enterDown, enterPress, "beforeinput insertLineBreak ", enterUp]]]) {
+    promise_test(async t => {
+        const { field, log } = setup(t, "<textarea>query</textarea>", stop);
+        field.setSelectionRange(5, 5);
+        await test_driver.send_keys(field, enter);
+        assert_equals(field.value, "query");
+        assert_array_equals(log, expected);
+        assert_equals(document.activeElement, field);
+    }, `A page that cancels ${stop} for Enter keeps the text of its textarea`);
+}
+promise_test(async t => {
+    const { field, log } = setup(t, "<input name=q><button>Go</button>");
+    await test_driver.send_keys(field, "x");
+    log.length = 0;
+    await test_driver.send_keys(field, enter);
+    assert_array_equals(log, [enterDown, enterPress, "beforeinput insertLineBreak ", "change", "click", "submit", enterUp]);
+    await test_driver.send_keys(field, enter);
+    assert_equals(log.filter(entry => entry === "change").length, 1);
+    assert_equals(document.activeElement, field);
+}, "Enter in a field submits its form after reporting the change");
+for (const stop of ["keydown", "keypress", "beforeinput"]) {
+    promise_test(async t => {
+        const { field, log } = setup(t, "<input name=q>", stop);
+        await test_driver.send_keys(field, enter);
+        assert_false(log.includes("submit"));
+    }, `A page that cancels ${stop} for Enter keeps its form`);
+}
+promise_test(async t => {
+    const one = setup(t, "<input name=q>");
+    await test_driver.send_keys(one.field, enter);
+    assert_true(one.log.includes("submit"), "one field");
+    const two = setup(t, "<input name=q><input name=r>");
+    await test_driver.send_keys(two.field, enter);
+    assert_false(two.log.includes("submit"), "two fields without a button");
+    const disabled = setup(t, "<input name=q><button disabled>Go</button><button>Other</button>");
+    await test_driver.send_keys(disabled.field, enter);
+    assert_false(disabled.log.includes("submit"), "disabled default button");
+    const pressed = setup(t, "<input name=q><button>Go</button>", "click");
+    await test_driver.send_keys(pressed.field, enter);
+    assert_false(pressed.log.includes("submit"), "cancelled click of the default button");
+}, "The default button decides whether Enter submits");
+promise_test(async t => {
+    const { field, log } = setup(t, "<input value=ab>");
+    field.setSelectionRange(2, 2);
+    await test_driver.send_keys(field, backspace);
+    assert_equals(field.value, "a");
+    assert_array_equals(log, ["keydown Backspace Backspace 8 0 8", "beforeinput deleteContentBackward ", "input deleteContentBackward ", "keyup Backspace Backspace 8 0 8"]);
+    log.length = 0;
+    field.value = "";
+    await test_driver.send_keys(field, backspace);
+    assert_array_equals(log, ["keydown Backspace Backspace 8 0 8", "beforeinput deleteContentBackward ", "keyup Backspace Backspace 8 0 8"]);
+}, "Deleting");
+promise_test(async t => {
+    const { field, log } = setup(t, "<input>");
+    field.addEventListener("keypress", event => { if (!/[0-9]/.test(event.key)) event.preventDefault(); });
+    await test_driver.send_keys(field, "1a2b3");
+    assert_equals(field.value, "123");
+    field.addEventListener("input", () => { field.value = field.value.replace(/^(\d\d)(\d)/, "$1-$2"); });
+    field.value = "";
+    await test_driver.send_keys(field, "12345");
+    assert_equals(field.value, "12-345");
+}, "A page that filters or rewrites what is typed");
+promise_test(async t => {
+    const { field, log } = setup(t, "<input value='one two'>");
+    field.setSelectionRange(3, 3);
+    await test_driver.send_keys(field, "\u0436");
+    assert_equals(field.value, "one\u0436 two");
+    assert_equals(field.selectionStart, 4);
+    assert_array_equals(log.slice(1, 4), ["keypress \u0436  1078 1078 1078", "beforeinput insertText \u0436", "input insertText \u0436"]);
+    field.setSelectionRange(0, 4);
+    log.length = 0;
+    await test_driver.send_keys(field, "\ud83d\ude00");
+    assert_equals(field.value, "\ud83d\ude00 two");
+    assert_equals(field.selectionStart, 2);
+    assert_true(log.includes("input insertText \ud83d\ude00"));
+}, "Characters outside of ASCII and a selection");
+promise_test(async t => {
+    const { field, log } = setup(t, "<input readonly value=fixed><button>Go</button>");
+    await test_driver.send_keys(field, enter);
+    assert_equals(field.value, "fixed");
+    assert_true(log.includes("submit"));
+}, "Enter in a read-only field");
+promise_test(async t => {
+    const { field, log } = setup(t, "<input>");
+    await new Promise(resolve => t.step_timeout(resolve, 5300));
+    field.focus();
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    await test_driver_internal.paste_text("a");
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    assert_equals(document.activeElement, field);
+    assert_equals(field.value, "", "a script alone does not open the keyboard");
+    const box = field.getBoundingClientRect();
+    await test_driver_internal.click(field, { x: box.left + 10, y: box.top + 10 });
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    await test_driver_internal.paste_text("b");
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    assert_equals(field.value, "b", "a tap on the focused field opens it");
+}, "The keyboard opens for people, not for scripts");
+promise_test(async t => {
+    const { form, field } = setup(t, "<input id=one><input id=two>");
+    const two = form.querySelector("#two");
+    field.addEventListener("input", () => { two.focus(); });
+    await test_driver.send_keys(field, "a");
+    await test_driver_internal.type_keys("bc");
+    assert_equals(field.value, "a");
+    assert_equals(two.value, "bc");
+    field.addEventListener("focus", () => { field.blur(); two.focus(); });
+    field.focus();
+    await new Promise(resolve => t.step_timeout(resolve, 100));
+    await test_driver_internal.type_keys("d");
+    assert_equals(two.value, "bcd");
+}, "The keyboard stays when a script moves the focus to another field");
+</script>

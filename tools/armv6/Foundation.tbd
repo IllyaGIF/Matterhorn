@@ -1,0 +1,12 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /System/Library/Frameworks/Foundation.framework/Foundation
+current-version: 300
+compatibility-version: 300
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    objc-classes:    [ NSAttributedString, NSJSONSerialization ]
+...

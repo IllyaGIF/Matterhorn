@@ -1,0 +1,176 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Insertion, removal and their records</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const element = (name, ...children) => {
+    const result = document.createElement(name);
+    result.append(...children);
+    return result;
+};
+
+test(() => {
+    for (let length = 0; length < 200; ++length) {
+        const text = document.createTextNode("x".repeat(length % 9));
+        text.data = "y".repeat(length);
+        assert_equals(text.data.length, length);
+        text.appendData("z");
+        assert_equals(text.data, "y".repeat(length) + "z");
+    }
+}, "Text of any length replaces shorter text");
+
+test(() => {
+    for (let round = 0; round < 50; ++round) {
+        for (const name of ["div", "a", "table", "unknown"]) {
+            const host = element("div");
+            host.append(document.createElementNS("urn:example", name));
+            host.innerHTML = "";
+        }
+    }
+}, "Known tag names in foreign namespaces can be destroyed");
+
+test(() => {
+    const [first, second, third] = [element("i"), element("b"), element("u")];
+    const parent = element("div", first, second);
+    const observer = new MutationObserver(() => {});
+    observer.observe(parent, { childList: true });
+    parent.replaceChild(third, first);
+    parent.replaceChildren(first, "text");
+    const records = observer.takeRecords();
+    assert_equals(records.length, 2);
+    assert_array_equals(records[0].addedNodes, [third]);
+    assert_array_equals(records[0].removedNodes, [first]);
+    assert_equals(records[0].nextSibling, second);
+    assert_equals(records[1].addedNodes.length, 2);
+    assert_array_equals(records[1].removedNodes, [third, second]);
+}, "Replacing nodes produces one record");
+
+test(() => {
+    const parent = element("div");
+    const child = element("i");
+    assert_throws_dom("HierarchyRequestError", () => child.appendChild(document));
+    assert_throws_dom("NotFoundError", () => parent.insertBefore(element("b"), child));
+    assert_throws_dom("NotFoundError", () => parent.replaceChild(element("b"), child));
+    assert_throws_dom("HierarchyRequestError", () => document.appendChild(element("b")));
+    assert_throws_dom("HierarchyRequestError", () => document.appendChild(document.createTextNode("")));
+    const template = document.createElement("template");
+    assert_throws_dom("HierarchyRequestError", () => template.content.appendChild(template));
+}, "Invalid insertions are refused with the right errors");
+
+test(() => {
+    window.order = [];
+    const fragment = document.createDocumentFragment();
+    for (const name of ["first", "second"]) {
+        const script = document.createElement("script");
+        script.id = name;
+        script.textContent = `order.push([document.currentScript.id, !!document.getElementById("second")].join());`;
+        fragment.append(script);
+    }
+    document.body.append(fragment);
+    assert_array_equals(order, ["first,true", "second,true"]);
+}, "Scripts of a fragment run after the whole fragment is inserted");
+
+test(() => {
+    const script = document.createElement("script");
+    script.append("window.ownText = 1;", element("b", "window.ownText = 2;"));
+    document.body.append(script);
+    assert_equals(window.ownText, 1);
+}, "A script takes only its own text");
+
+test(() => {
+    const log = [];
+    customElements.define("code-reaction", class extends HTMLElement {
+        connectedCallback() { log.push("connected " + this.id + " " + this.parentNode.childNodes.length); }
+        disconnectedCallback() { log.push("disconnected " + this.id); }
+    });
+    const [first, second] = [element("code-reaction"), element("code-reaction")];
+    first.id = "first";
+    second.id = "second";
+    const parent = element("div");
+    document.body.append(parent);
+    parent.append(first, second);
+    parent.replaceChildren();
+    assert_array_equals(log, ["connected first 2", "connected second 2", "disconnected first", "disconnected second"]);
+}, "Custom element callbacks run after the whole operation");
+
+test(() => {
+    const parent = element("div", element("i"), element("b"), element("u"));
+    const iterator = document.createNodeIterator(parent, NodeFilter.SHOW_ELEMENT);
+    iterator.nextNode();
+    iterator.nextNode();
+    parent.firstChild.remove();
+    assert_equals(iterator.referenceNode, parent);
+    assert_equals(iterator.nextNode().localName, "b");
+    assert_equals(iterator.previousNode().localName, "b");
+    assert_equals(iterator.previousNode(), parent);
+}, "A node iterator survives removal of its node");
+const describeRecords = observer => observer.takeRecords().map(({ target, addedNodes, removedNodes, previousSibling, nextSibling }) =>
+    [target.id, ...Array.from(addedNodes, node => `+${node.id}`), ...Array.from(removedNodes, node => `-${node.id}`), previousSibling?.id ?? "", nextSibling?.id ?? ""].join(" "));
+const observedTree = t => {
+    const root = document.createElement("div");
+    root.id = "root";
+    root.innerHTML = "<p id=first><b id=a></b><b id=b></b><b id=c></b></p><p id=second></p>";
+    document.body.append(root);
+    const observer = new MutationObserver(() => {});
+    observer.observe(root, { childList: true, subtree: true });
+    t.add_cleanup(() => { observer.disconnect(); root.remove(); });
+    return [observer, root, ...["first", "second", "a", "b", "c"].map(id => root.querySelector(`#${id}`))];
+};
+test(t => {
+    const [observer, , first, second, a, b, c] = observedTree(t);
+    second.append(a, c);
+    assert_equals(second.childNodes.length, 2);
+    const records = describeRecords(observer);
+    assert_array_equals(records.slice(0, 2), ["first -a  b", "first -c b "]);
+    assert_equals(records.at(-1), "second +a +c  ");
+    first.insertBefore(c, b);
+    assert_array_equals(describeRecords(observer), ["second -c a ", "first +c  b"]);
+}, "Moving nodes is recorded for both parents");
+promise_test(async t => {
+    const [observer, root, first, second, a] = observedTree(t);
+    for (let step = 0; step < 3; ++step) {
+        first.remove();
+        root.append(first);
+    }
+    first.remove();
+    observer.takeRecords();
+    a.remove();
+    assert_array_equals(describeRecords(observer), ["first -a  b"]);
+    await Promise.resolve();
+    first.append(a);
+    assert_array_equals(describeRecords(observer), []);
+    second.textContent = "text";
+    assert_equals(observer.takeRecords()[0].addedNodes.length, 1);
+}, "A removed subtree is observed once until the observers are notified");
+test(t => {
+    const [, root, first, second, a, b, c] = observedTree(t);
+    const range = document.createRange();
+    const points = () => [range.startContainer.id, range.startOffset, range.endContainer.id, range.endOffset].join(" ");
+    range.setStart(first, 1);
+    range.setEnd(first, 3);
+    first.prepend(document.createElement("i"));
+    assert_equals(points(), "first 2 first 4");
+    second.append(a, b);
+    assert_equals(points(), "first 1 first 2");
+    range.setStart(c, 0);
+    c.remove();
+    assert_equals(points(), "first 1 first 1");
+    root.replaceChildren(second);
+    assert_equals(points(), "root 0 root 0");
+}, "Ranges follow inserted, moved and removed nodes");
+test(t => {
+    const [, , , second] = observedTree(t);
+    const calls = [];
+    customElements.define("moved-element", class extends HTMLElement {
+        connectedCallback() { calls.push(`in ${this.id}`); }
+        disconnectedCallback() { calls.push(`out ${this.id}`); }
+    });
+    second.innerHTML = "<moved-element id=x></moved-element><moved-element id=y></moved-element>";
+    calls.length = 0;
+    second.parentNode.append(second.firstChild, second.lastChild);
+    assert_array_equals(calls.sort(), ["in x", "in y", "out x", "out y"]);
+}, "Custom elements moved together are told about it");
+</script>
+</body>

@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A page whose styles arrive with its text</title>
+<body>
+<script>
+new MutationObserver((records, observer) => {
+    const text = document.getElementById("text");
+    if (!text)
+        return;
+    observer.disconnect();
+    new IntersectionObserver((entries, watcher) => {
+        watcher.disconnect();
+        opener.postMessage({ width: entries[0].boundingClientRect.width, state: document.readyState }, "*");
+    }).observe(text);
+}).observe(document, { childList: true, subtree: true });
+</script>
+<style>#text { width: 123px }</style>
+<p id="text">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p>
+<style>#text { height: 45px; color: green }</style>
+<i id="second"></i>

@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bounding rectangles of elements and ranges</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id="sheet">
+body { margin: 0; height: 5000px; }
+#box { position: absolute; left: 10.5px; top: 20px; width: 100px; height: 50px; }
+#turned { position: absolute; left: 100px; top: 100px; width: 100px; height: 50px; transform: rotate(90deg); }
+#flat { position: absolute; left: 7px; top: 8px; width: 30px; height: 0; }
+#lines { position: absolute; left: 0; top: 200px; width: 60px; font: 20px/30px sans-serif; }
+#hidden { display: none; }
+</style>
+<body>
+<div id="box"></div><div id="turned"></div><div id="flat"></div><div id="hidden"></div>
+<div id="lines"><span id="words">one two three four five</span><span id="empty"></span></div>
+<svg id="picture" width="100" height="100" style="position:absolute;left:0;top:400px"><rect id="shape" x="10" y="20" width="30" height="40"/></svg>
+<script>
+const byId = id => document.getElementById(id);
+const numbers = rect => [rect.left, rect.top, rect.right, rect.bottom, rect.width, rect.height].map(value => Math.round(value * 100) / 100);
+const united = rects => {
+    const solid = [...rects].filter(rect => rect.width && rect.height);
+    if (!solid.length)
+        return rects.length ? numbers(rects[0]) : [0, 0, 0, 0, 0, 0];
+    const left = Math.min(...solid.map(rect => rect.left)), top = Math.min(...solid.map(rect => rect.top));
+    const right = Math.max(...solid.map(rect => rect.right)), bottom = Math.max(...solid.map(rect => rect.bottom));
+    return [left, top, right, bottom, right - left, bottom - top].map(value => Math.round(value * 100) / 100);
+};
+
+test(() => {
+    assert_array_equals(numbers(byId("box").getBoundingClientRect()), [10.5, 20, 110.5, 70, 100, 50]);
+    assert_array_equals(numbers(byId("turned").getBoundingClientRect()), [125, 75, 175, 175, 50, 100]);
+    assert_array_equals(numbers(byId("shape").getBoundingClientRect()), [10, 420, 40, 460, 30, 40]);
+}, "Boxes, transforms and shapes");
+
+test(() => {
+    assert_array_equals(numbers(byId("flat").getBoundingClientRect()), [7, 8, 37, 8, 30, 0]);
+    assert_array_equals(numbers(byId("hidden").getBoundingClientRect()), [0, 0, 0, 0, 0, 0]);
+    assert_array_equals(numbers(document.createElement("div").getBoundingClientRect()), [0, 0, 0, 0, 0, 0]);
+}, "Empty, hidden and detached elements");
+
+test(() => {
+    for (const id of ["box", "turned", "flat", "hidden", "words", "empty", "lines", "shape"])
+        assert_array_equals(numbers(byId(id).getBoundingClientRect()), united(byId(id).getClientRects()), id);
+    assert_greater_than(byId("words").getClientRects().length, 1);
+    const range = document.createRange();
+    range.selectNodeContents(byId("lines"));
+    assert_array_equals(numbers(range.getBoundingClientRect()), united(range.getClientRects()));
+    range.setStart(byId("words").firstChild, 2);
+    range.setEnd(byId("words").firstChild, 9);
+    assert_array_equals(numbers(range.getBoundingClientRect()), united(range.getClientRects()));
+}, "The union of the client rectangles");
+
+test(() => {
+    scrollTo(0, 150);
+    assert_array_equals(numbers(byId("box").getBoundingClientRect()), [10.5, -130, 110.5, -80, 100, 50]);
+    scrollTo(0, 0);
+    assert_array_equals(numbers(byId("box").getBoundingClientRect()), [10.5, 20, 110.5, 70, 100, 50]);
+}, "Scrolling moves the rectangle");
+
+test(() => {
+    const rect = byId("box").getBoundingClientRect();
+    assert_equals(Object.getPrototypeOf(rect), DOMRect.prototype);
+    assert_not_equals(rect, byId("box").getBoundingClientRect());
+    rect.x = 1;
+    assert_equals(rect.x, 1);
+    assert_equals(byId("box").getBoundingClientRect().x, 10.5);
+}, "Every call returns a new writable DOMRect");
+
+test(() => {
+    const { getBoundingClientRect } = Element.prototype;
+    for (const receiver of [undefined, null, {}, document, document.createTextNode("a"), document.createRange()])
+        assert_throws_js(TypeError, () => getBoundingClientRect.call(receiver));
+}, "Receivers that are not elements");
+
+test(() => {
+    const { getClientRects } = Element.prototype, { some, [Symbol.iterator]: iterator } = Array.prototype;
+    Element.prototype.getClientRects = () => { throw new Error("getClientRects"); };
+    Array.prototype.some = () => { throw new Error("some"); };
+    Array.prototype[Symbol.iterator] = () => { throw new Error("iterator"); };
+    let width;
+    try {
+        width = byId("box").getBoundingClientRect().width;
+    } finally {
+        Element.prototype.getClientRects = getClientRects;
+        Array.prototype.some = some;
+        Array.prototype[Symbol.iterator] = iterator;
+    }
+    assert_equals(width, 100);
+}, "Members replaced by the page are not used");
+
+test(() => {
+    const { sheet } = byId("sheet");
+    const index = sheet.insertRule("#box { width: 140px !important; }", sheet.cssRules.length);
+    assert_equals(byId("box").getBoundingClientRect().width, 140);
+    sheet.deleteRule(index);
+    assert_equals(byId("box").getClientRects()[0].width, 100);
+    sheet.insertRule("#box { width: 150px !important; }", sheet.cssRules.length);
+    const range = document.createRange();
+    range.selectNode(byId("box"));
+    assert_equals(range.getBoundingClientRect().width, 150);
+}, "Rules changed in the same script are applied");
+</script>

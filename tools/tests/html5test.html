@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>html5test</title>
+<div id="contentwrapper"></div>
+<script src="/html5test/scripts/base.js"></script>
+<script src="/html5test/scripts/9/engine.js"></script>
+<script src="/html5test/scripts/9/data.js"></script>
+<script>
+const Browsers = new Proxy({}, { get: () => () => false });
+new Test(result => {
+    const details = new Calculate(result, new Metadata(tests).data);
+    const state = {};
+    for (const part of result.results.split(",")) {
+        const [name, value] = part.split("=");
+        state[name] = Number(value);
+    }
+    const missing = [];
+    const visit = (items, path) => {
+        for (const item of items || []) {
+            if (typeof item !== "object" || !item.id)
+                continue;
+            const id = path ? path + "-" + item.id : item.id;
+            if (item.items)
+                visit(item.items, item.items.some(child => child.id) ? (path ? id : "") || item.id : id);
+            else
+                missing.push([id, item.name, item.value]);
+        }
+    };
+    visit(tests, "");
+    console.log("MH-SCORE " + JSON.stringify([location.href, { score: details.score, maximum: details.maximum, points: details.points, state, items: missing }]));
+}, error => console.log("MH-SCORE " + JSON.stringify([location.href, { error: String(error) }])));
+</script>

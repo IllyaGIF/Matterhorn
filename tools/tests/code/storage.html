@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Storage events between windows of one origin</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const openFrame = t => new Promise(resolve => {
+    const frame = document.createElement("iframe");
+    frame.src = "support/blank.html";
+    frame.onload = () => resolve(frame.contentWindow);
+    document.body.append(frame);
+    t.add_cleanup(() => frame.remove());
+});
+
+for (const area of ["localStorage", "sessionStorage"]) {
+    promise_test(async t => {
+        const other = await openFrame(t);
+        const name = `code-${area}`;
+        self[area].removeItem(name);
+        await new Promise(resolve => t.step_timeout(resolve, 50));
+        const own = [], events = [];
+        const listener = event => own.push(event.key);
+        addEventListener("storage", listener);
+        t.add_cleanup(() => removeEventListener("storage", listener));
+        other.addEventListener("storage", event => {
+            if (event.key === name)
+                events.push([event.oldValue, event.newValue, event.url, event.storageArea === other[area]]);
+        });
+        self[area].setItem(name, "a");
+        self[area].setItem(name, "a");
+        self[area].setItem(name, "b");
+        self[area].removeItem(name);
+        assert_equals(events.length, 0);
+        await new Promise(resolve => t.step_timeout(resolve, 50));
+        assert_array_equals(events.map(String), [
+            [null, "a", location.href, true], ["a", "b", location.href, true], ["b", null, location.href, true],
+        ].map(String));
+        assert_array_equals(own, []);
+    }, `Changes of ${area} reach other windows at once and in order`);
+}
+</script>

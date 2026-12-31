@@ -1,0 +1,127 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Forms, their controls and options</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<form id="main"><input name="first"><input type="radio" name="pick" value="a"><input type="radio" name="pick" value="b"></form>
+<input id="outside" name="outside" form="main">
+<div id="holder"><table><form id="split"><tr><td><input id="inner"></td></tr></form></table></div>
+<label id="label">text <a id="plain">inside</a><input type="checkbox" id="box"></label>
+<script>
+const form = document.getElementById("main");
+const byId = id => document.getElementById(id);
+
+test(() => {
+    assert_equals(form.elements.length, 4);
+    assert_equals(form.outside, byId("outside"));
+    assert_equals(form.elements.pick.length, 2);
+    form.elements.pick.value = "b";
+    assert_true(form.elements[2].checked);
+    assert_equals(byId("outside").form, form);
+}, "Controls are found by name and by number");
+
+test(() => {
+    const input = byId("inner");
+    assert_equals(input.form, byId("split"));
+    document.body.append(input);
+    assert_equals(input.form, null);
+}, "A form split by a table keeps its controls until they are moved");
+
+test(() => {
+    const select = document.createElement("select");
+    const plain = new Option("one");
+    const chosen = new Option("two", "2", true, true);
+    select.append(plain);
+    assert_equals(select.selectedIndex, 0);
+    select.append(chosen);
+    assert_equals(select.selectedIndex, 1);
+    assert_false(plain.selected);
+    chosen.remove();
+    assert_equals(select.selectedIndex, 0);
+    select.add(new Option("zero"), 0);
+    assert_equals(select.options[0].text, "zero");
+    assert_equals(select.selectedIndex, 1);
+}, "Adding and removing options keeps one of them selected");
+
+test(() => {
+    const select = document.createElement("select");
+    select.innerHTML = "<option>a<option disabled>b<option>c";
+    select.options.length = 5;
+    assert_equals(select.length, 5);
+    select.options.length = 1;
+    assert_equals(select.value, "a");
+}, "The option list can be made longer and shorter");
+
+test(() => {
+    let clicks = 0;
+    byId("box").addEventListener("click", () => ++clicks);
+    byId("plain").click();
+    assert_equals(clicks, 1);
+    byId("plain").href = "#here";
+    byId("plain").addEventListener("click", event => event.preventDefault());
+    byId("plain").click();
+    assert_equals(clicks, 1);
+}, "A label passes clicks on unless something interactive was clicked");
+
+test(() => {
+    const input = document.createElement("input");
+    for (const [value, expected] of [[" NAME ", "name"], ["shipping country", "shipping country"], ["home country", ""], ["wrong", ""], ["section-A  home TEL", "section-a home tel"]]) {
+        input.setAttribute("autocomplete", value);
+        assert_equals(input.autocomplete, expected, value);
+    }
+}, "Autocomplete keywords are checked");
+
+test(() => {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.step = "0.5";
+    input.value = "1";
+    input.stepUp(3);
+    assert_equals(input.value, "2.5");
+    input.type = "date";
+    input.valueAsDate = new Date(Date.UTC(2020, 1, 29));
+    assert_equals(input.value, "2020-02-29");
+    input.type = "text";
+    input.value = "abcdef";
+    input.setRangeText("X", 1, 3, "select");
+    assert_equals(input.value, "aXdef");
+    assert_equals(input.selectionStart, 1);
+    assert_equals(input.selectionEnd, 2);
+}, "Steps, dates and text ranges");
+const clicked = (markup, selector, event) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    document.body.append(holder);
+    const log = [];
+    holder.addEventListener("change", () => log.push("change"));
+    holder.addEventListener("submit", submission => { submission.preventDefault(); log.push("submit"); });
+    history.replaceState(null, "", location.pathname);
+    const target = holder.querySelector(selector);
+    if (event)
+        target.dispatchEvent(event);
+    else
+        target.click();
+    if (location.hash)
+        log.push(location.hash);
+    holder.remove();
+    history.replaceState(null, "", location.pathname);
+    return log.join();
+};
+test(() => {
+    assert_equals(clicked("<a href='#x'><input type=checkbox></a>", "input"), "change");
+    assert_equals(clicked("<a href='#x'><button type=button>b</button></a>", "button"), "#x");
+    assert_equals(clicked("<a href='#x'><button>b</button></a>", "button"), "#x");
+    assert_equals(clicked("<form><a href='#x'><button>b</button></a></form>", "button"), "submit");
+    assert_equals(clicked("<a href='#x'><button disabled><i>b</i></button></a>", "i"), "#x");
+    assert_equals(clicked("<a href='#x'><label><i>q</i><input type=checkbox></label></a>", "i"), "change");
+    assert_equals(clicked("<label><a href='#x'><i>q</i></a><input type=checkbox></label>", "i"), "#x");
+}, "A click activates the nearest element that can be activated");
+test(() => {
+    assert_equals(clicked("<a href='#x'><i>q</i></a>", "i", new MouseEvent("click")), "");
+    assert_equals(clicked("<label><i>q</i><input type=checkbox></label>", "i", new MouseEvent("click")), "");
+    assert_equals(clicked("<input type=checkbox disabled>", "input", new MouseEvent("click")), "change");
+    assert_equals(clicked("<input type=checkbox disabled>", "input"), "");
+    assert_equals(clicked("<label><i>q</i><input type=checkbox disabled></label>", "i"), "");
+}, "Dispatched clicks follow the event and not the disabled state");
+</script>

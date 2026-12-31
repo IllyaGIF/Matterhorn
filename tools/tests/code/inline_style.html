@@ -1,0 +1,176 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Declarations of a style attribute</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<style id="sheet">.rule { margin: 1px 2px; color: red }</style>
+<script>
+const created = text => {
+    const element = document.createElement("div");
+    if (text)
+        element.setAttribute("style", text);
+    return element.style;
+};
+
+test(() => {
+    const style = created();
+    style.margin = "1px 2px";
+    assert_equals(style.marginLeft, "2px");
+    style.flex = "none";
+    assert_equals(style.flexBasis, "auto");
+    style.border = "1px solid red";
+    assert_equals(style.borderTopColor, "red");
+    assert_equals(style.borderWidth, "1px");
+}, "A shorthand sets its parts");
+
+test(() => {
+    const style = created();
+    for (const side of ["Top", "Right", "Bottom", "Left"])
+        style[`margin${side}`] = "3px";
+    assert_equals(style.margin, "3px");
+    assert_equals(style.cssText, "margin: 3px;");
+    style.marginTop = "4px";
+    assert_equals(style.margin, "4px 3px 3px");
+    style.removeProperty("margin-left");
+    assert_equals(style.margin, "");
+    assert_equals(style.length, 3);
+}, "Parts are joined to a shorthand");
+
+test(() => {
+    const style = created("color: green");
+    for (const value of ["unknown", "12", "red !important", "red; width: 1px", undefined])
+        style.color = value;
+    style.setProperty("color", "blue", "urgent");
+    style.setProperty("unknown-property", "1");
+    assert_equals(style.cssText, "color: green;");
+    style.color = null;
+    assert_equals(style.cssText, "");
+}, "Invalid values are ignored");
+
+test(() => {
+    const style = created("COLOR: RED; unknown: 1; width: 3px !important; width: 4px; left: 0; opacity: .5");
+    assert_equals(style.color, "red");
+    assert_equals(style.width, "3px");
+    assert_equals(style.getPropertyPriority("width"), "important");
+    assert_equals(style.left, "0px");
+    assert_equals(style.opacity, "0.5");
+    assert_array_equals([...style].sort(), ["color", "left", "opacity", "width"]);
+}, "Values have one form");
+
+test(() => {
+    const style = created("margin: var(--space)");
+    assert_equals(style.margin, "var(--space)");
+    assert_equals(style.marginTop, "");
+    style.setProperty("--space", " 1px ");
+    assert_equals(style.getPropertyValue("--space"), "1px");
+    assert_equals(style.cssText, "margin: var(--space); --space: 1px;");
+}, "Variables stay as they were written");
+
+test(() => {
+    const style = created("margin-left: 1px; margin-inline-start: 2px");
+    style.marginLeft = "3px";
+    assert_array_equals([...style], ["margin-inline-start", "margin-left"]);
+}, "A property goes after the logical property for the same side");
+
+test(() => {
+    const { style } = document.getElementById("sheet").sheet.cssRules[0];
+    assert_equals(style.marginRight, "2px");
+    style.padding = "5px";
+    assert_equals(style.paddingLeft, "5px");
+    assert_equals(style.color, "red");
+}, "The style of a rule follows the same rules");
+
+test(() => {
+    const style = getComputedStyle(document.body);
+    assert_true("color" in style);
+    assert_false("unknown" in style);
+    assert_greater_than(style.length, 100);
+    assert_true([...style].includes("margin-left"));
+    assert_equals(style[0], style.item(0));
+}, "The names of a computed style can be listed");
+
+test(() => {
+    const style = created();
+    style.color = "red";
+    style.transform = "translate(calc(-infinity * 1px))";
+    assert_equals(style.color, "red");
+    assert_not_equals(style.transform, "");
+}, "An infinite negative length does not break the declarations");
+
+test(() => {
+    const element = document.body.appendChild(document.createElement("div"));
+    element.style.rotate = "calc(asin(sin(30deg * sign(1em - 1px))))";
+    assert_equals(element.style.rotate, "calc(asin(sin(30deg * sign(1em - 1px))))");
+    assert_approx_equals(parseFloat(getComputedStyle(element).rotate), 30, 0.01);
+    element.remove();
+}, "An angle inside a trigonometric function keeps its meaning when it is read back");
+test(() => {
+    const target = document.createElement("div"), { style } = target;
+    const text = () => target.getAttribute("style");
+    style.width = "010px";
+    style.height = "nonsense";
+    style.color = "RED";
+    assert_equals(text(), "width: 10px; color: red;");
+    style.width = "20px";
+    assert_equals(text(), "width: 20px; color: red;");
+    assert_equals(style.width + style.color + style.height, "20pxred");
+    target.setAttribute("style", "WIDTH:5px;bad:1;left:2px");
+    assert_equals(style.width, "5px");
+    style.top = "1px";
+    assert_equals(text(), "width: 5px; left: 2px; top: 1px;");
+    style.right = "2px";
+    style.bottom = "1px";
+    assert_equals(text(), "width: 5px; inset: 1px 2px 1px 2px;".replace("1px 2px 1px 2px", "1px 2px"));
+    assert_array_equals([...style], ["width", "left", "top", "right", "bottom"]);
+    style.left = "";
+    assert_equals(text(), "width: 5px; top: 1px; right: 2px; bottom: 1px;");
+    target.attributes.style.value = "margin: 1px";
+    style.marginTop = "2px";
+    assert_equals(style.margin, "2px 1px 1px");
+    style.cssText = "width: 1px; inline-size: 2px";
+    style.width = "3px";
+    assert_array_equals([...style], ["inline-size", "width"]);
+    style.setProperty("width", "4px", "important");
+    style.width = "5px";
+    assert_equals(style.getPropertyPriority("width"), "");
+    target.removeAttribute("style");
+    assert_equals(style.width + style.length, "0");
+    style.width = "";
+    assert_equals(text(), null);
+}, "Single assignments keep the written text, the order and the priority");
+test(() => {
+    const target = document.createElement("div"), observer = new MutationObserver(() => {});
+    target.style.width = "1px";
+    observer.observe(target, { attributes: true, attributeOldValue: true });
+    target.style.width = "2px";
+    target.style.width = "2px";
+    assert_array_equals(observer.takeRecords().map(record => record.oldValue), ["width: 1px;"]);
+    observer.disconnect();
+}, "A changed inline style is recorded once");
+test(() => {
+    const calls = [];
+    class Observed extends HTMLElement {
+        static observedAttributes = ["style"];
+        attributeChangedCallback(...values) { calls.push(values.slice(0, 3).join("|")); }
+    }
+    class Plain extends HTMLElement {
+        static observedAttributes = ["title"];
+        attributeChangedCallback(name) { calls.push(name); }
+    }
+    customElements.define("plain-style", Plain);
+    const plain = document.createElement("plain-style");
+    plain.style.display = "none";
+    plain.style.display = "block";
+    plain.title = "a";
+    assert_equals(plain.getAttribute("style"), "display: block;");
+    assert_array_equals(calls.splice(0), ["title"]);
+    customElements.define("observed-style", Observed);
+    const observed = document.createElement("observed-style");
+    observed.style.display = "none";
+    observed.style.display = "none";
+    observed.style.display = "";
+    plain.style.width = "1px";
+    assert_array_equals(calls, ["style||display: none;", "style|display: none;|"]);
+}, "Custom elements that observe their style are told about every change");
+</script>

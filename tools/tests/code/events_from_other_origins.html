@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Handlers of events that another origin causes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<button id="button">button</button>
+<script>
+const read = () => {
+    try {
+        return location.href;
+    } catch (error) {
+        return error.name;
+    }
+};
+promise_test(async t => {
+    const seen = {};
+    const button = document.getElementById("button");
+    button.focus();
+    button.addEventListener("blur", () => { seen.button = read(); });
+    addEventListener("blur", () => { seen.window = read(); }, { once: true });
+    const frame = document.createElement("iframe");
+    frame.sandbox = "allow-scripts";
+    frame.srcdoc = "<input id=field><script>field.focus(); parent.postMessage('done', '*')<\/script>";
+    t.add_cleanup(() => frame.remove());
+    const answered = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+    document.body.append(frame);
+    await answered;
+    for (const place of Object.keys(seen))
+        assert_equals(seen[place], document.URL, place);
+}, "A handler reads the address of its own page when a frame takes the focus");
+</script>

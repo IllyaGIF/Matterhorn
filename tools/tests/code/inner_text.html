@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rendered text of elements</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="box"></div>
+<script>
+const box = document.getElementById("box");
+const cases = [
+    ["<p>text</p><div></div><script>var a<\/script><style>p{}</style><p> two  words </p>", "text\n\ntwo words"],
+    ["a <b> b</b><br> c<span style='display:none'>x</span><span style='visibility:hidden'>y</span>", "a b\nc"],
+    ["<table><tr><td>1<td>2<tr><td>3<td><p>4</table>", "1\t2\n3\t\n\n4"],
+    ["<details><summary>s</summary>hidden</details><pre> x\n y</pre>", "s\n x\n y"],
+    ["<select><option>1<option>2</select><i style='text-transform:uppercase'>straße 👍</i>", "1\n2\nSTRASSE 👍"],
+];
+for (const [markup, expected] of cases)
+    test(() => {
+        box.innerHTML = markup;
+        assert_equals(box.innerText, expected);
+        assert_equals(box.outerText, expected);
+    }, markup);
+test(() => {
+    const detached = document.createElement("div");
+    detached.innerHTML = "<p> a </p><script>b<\/script>";
+    assert_equals(detached.innerText, " a b");
+}, "An element outside the document gives all of its text");
+test(() => {
+    box.innerHTML = "<div><p>x</p></div>";
+    box.attachShadow({ mode: "open" }).innerHTML = "<b>shadow</b><slot></slot>";
+    assert_equals(box.innerText, "x");
+}, "Text of the shadow tree is not included");
+test(() => {
+    const target = document.createElement("div");
+    target.innerText = "a\r\nb\n<i>";
+    assert_equals(target.innerHTML, "a<br>b<br>&lt;i&gt;");
+    target.innerText = null;
+    assert_equals(target.childNodes.length, 0);
+    target.innerHTML = "1<u></u>2";
+    target.children[0].outerText = "x";
+    assert_equals(target.childNodes.length, 1);
+    assert_equals(target.textContent, "1x2");
+    assert_throws_dom("NoModificationAllowedError", () => { target.outerText = "x"; });
+}, "Line breaks turn into elements when the text is set");
+</script>

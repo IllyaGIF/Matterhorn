@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windows opened with blob and data addresses</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+const settled = (window, ready) => new Promise((resolve, reject) => {
+    const deadline = performance.now() + 4000;
+    const check = () => {
+        let done = false;
+        try { done = ready(window); } catch {}
+        if (done) resolve();
+        else if (performance.now() > deadline) reject(new Error("The window did not reach the expected state"));
+        else setTimeout(check, 20);
+    };
+    check();
+});
+const address = (text, type) => URL.createObjectURL(new Blob([text], { type }));
+
+promise_test(async t => {
+    const url = address("<title>opened</title>", "text/html");
+    const opened = window.open(url);
+    t.add_cleanup(() => opened.close());
+    URL.revokeObjectURL(url);
+    await settled(opened, w => w.document.title === "opened");
+    assert_equals(opened.location.href, url);
+    assert_equals(opened.origin, origin);
+}, "A window keeps loading a blob address revoked right after opening");
+
+promise_test(async t => {
+    const opened = window.open("about:blank");
+    t.add_cleanup(() => opened.close());
+    opened.location = address("a <b> c", "text/plain");
+    await settled(opened, w => w.document.contentType === "text/plain" && w.document.body.textContent === "a <b> c");
+    assert_equals(opened.document.compatMode, "CSS1Compat");
+    assert_true(opened.document.body.innerHTML.startsWith("<pre style="));
+}, "A plain text document is an HTML document with its own content type");
+
+promise_test(async t => {
+    const opened = window.open("about:blank");
+    t.add_cleanup(() => opened.close());
+    opened.location = "data:text/html,<title>data</title>";
+    await new Promise(resolve => t.step_timeout(resolve, 300));
+    assert_equals(opened.location.href, "about:blank");
+}, "A script cannot navigate a top-level window to a data address");
+
+promise_test(async t => {
+    sessionStorage.setItem("tab", "opener");
+    const opened = window.open("about:blank");
+    t.add_cleanup(() => { opened.close(); sessionStorage.removeItem("tab"); });
+    const url = address("<title>stored</title>", "text/html");
+    opened.location = url;
+    await settled(opened, w => w.document.title === "stored");
+    assert_equals(opened.sessionStorage.getItem("tab"), "opener");
+    opened.sessionStorage.setItem("tab", "opened");
+    assert_equals(sessionStorage.getItem("tab"), "opener");
+}, "An opened window starts with a copy of the session storage");
+</script>

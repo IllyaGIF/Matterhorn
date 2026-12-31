@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Custom elements in forms</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+late-element:not(:defined) { visibility: hidden; }
+rating-input { color: rgb(0, 0, 0); }
+rating-input:state(filled) { color: rgb(0, 128, 0); }
+rating-input:invalid { background-color: rgb(255, 0, 0); }
+form:invalid { outline: 1px solid rgb(255, 0, 0); }
+</style>
+<div id="holder"></div>
+<late-element id="late">text</late-element>
+<script>
+const log = [];
+customElements.define("rating-input", class extends HTMLElement {
+    static formAssociated = true;
+    #internals = this.attachInternals();
+    get internals() { return this.#internals; }
+    set value(value) { this.#internals.setFormValue(value); this.#internals.states.add("filled"); }
+    connectedCallback() { log.push("connected"); }
+    formAssociatedCallback(form) { log.push(`form ${form ? form.id : null}`); }
+    formDisabledCallback(disabled) { log.push(`disabled ${disabled}`); }
+    formResetCallback() { log.push("reset"); this.#internals.states.clear(); }
+});
+const build = markup => {
+    holder.innerHTML = markup;
+    log.length = 0;
+    return holder.querySelector("rating-input");
+};
+const entries = form => Array.from(new FormData(form), pair => pair.join("=")).join("&");
+
+test(() => {
+    const control = build("<form id=f><input name=a value=1><rating-input name=b></rating-input><input name=c value=3></form>");
+    assert_equals(entries(f), "a=1&c=3");
+    control.value = "2";
+    assert_equals(entries(f), "a=1&b=2&c=3");
+    const data = new FormData();
+    data.append("x", "4");
+    data.append("y", "5");
+    control.value = data;
+    data.append("z", "6");
+    assert_equals(entries(f), "a=1&x=4&y=5&c=3");
+    control.setAttribute("disabled", "");
+    assert_equals(entries(f), "a=1&c=3");
+    assert_array_equals(log, ["disabled true"]);
+}, "a custom element puts its value into the form");
+
+test(() => {
+    holder.innerHTML = "<form id=one></form><form id=two></form>";
+    const control = document.createElement("rating-input");
+    log.length = 0;
+    one.append(control);
+    two.append(control);
+    assert_equals(control.internals.form, two);
+    control.setAttribute("form", "one");
+    assert_equals(control.internals.form, one);
+    one.id = "three";
+    assert_equals(control.internals.form, null);
+    control.removeAttribute("form");
+    control.remove();
+    assert_array_equals(log, ["connected", "form one", "form null", "connected", "form two", "form one", "form null", "form two", "form null"]);
+}, "the element hears about each change of its form");
+
+test(() => {
+    const control = build("<form id=f><fieldset id=s><rating-input></rating-input></fieldset></form>");
+    s.disabled = true;
+    assert_true(control.matches(":disabled"));
+    assert_false(control.internals.willValidate);
+    s.disabled = false;
+    assert_true(control.matches(":enabled"));
+    f.reset();
+    assert_array_equals(log, ["disabled true", "disabled false", "reset"]);
+}, "a fieldset and a reset reach the element");
+
+test(() => {
+    const control = build("<form id=f><rating-input></rating-input></form>");
+    assert_equals(getComputedStyle(f).outlineStyle, "none");
+    control.internals.setValidity({ valueMissing: true }, "Choose a rating");
+    assert_equals(control.internals.validationMessage, "Choose a rating");
+    assert_equals(getComputedStyle(control).backgroundColor, "rgb(255, 0, 0)");
+    assert_equals(getComputedStyle(f).outlineStyle, "solid");
+    let heard = 0;
+    control.addEventListener("invalid", () => ++heard);
+    assert_false(f.checkValidity());
+    assert_equals(heard, 1);
+    control.internals.setValidity({});
+    assert_true(f.checkValidity());
+    assert_equals(getComputedStyle(f).outlineStyle, "none");
+    assert_throws_js(TypeError, () => control.internals.setValidity({ customError: true }));
+}, "the element takes part in validation");
+
+test(() => {
+    holder.innerHTML = "<form id=f><input id=field required></form>";
+    assert_true(f.matches(":invalid"));
+    assert_equals(getComputedStyle(f).outlineStyle, "solid");
+    field.value = "x";
+    assert_true(f.matches(":valid"));
+    assert_equals(getComputedStyle(f).outlineStyle, "none");
+}, "a form is invalid while its field is");
+
+test(() => {
+    const control = build("<rating-input></rating-input>");
+    assert_equals(getComputedStyle(control).color, "rgb(0, 0, 0)");
+    control.internals.states.add("filled");
+    assert_equals(getComputedStyle(control).color, "rgb(0, 128, 0)");
+    assert_true(control.internals.states.has("filled"));
+    control.internals.states.delete("filled");
+    assert_equals(getComputedStyle(control).color, "rgb(0, 0, 0)");
+}, "a custom state changes the style");
+
+test(() => {
+    assert_equals(getComputedStyle(late).visibility, "hidden");
+    assert_false(late.matches(":defined"));
+    customElements.define("late-element", class extends HTMLElement {});
+    assert_true(late.matches(":defined"));
+    assert_equals(getComputedStyle(late).visibility, "visible");
+}, "an element is hidden until it is defined");
+
+test(() => {
+    const control = build("<label id=l>Rating <rating-input tabindex=0></rating-input></label>");
+    assert_equals(l.control, control);
+    assert_equals(control.internals.labels[0], l);
+    let clicks = 0;
+    control.addEventListener("click", () => ++clicks);
+    l.click();
+    assert_equals(clicks, 1);
+}, "a label leads to the element");
+
+test(() => {
+    assert_throws_dom("NotSupportedError", () => holder.attachInternals());
+    assert_throws_dom("NotSupportedError", () => build("<rating-input></rating-input>").attachInternals());
+    customElements.define("plain-element", class extends HTMLElement {});
+    const internals = new (customElements.get("plain-element"))().attachInternals();
+    assert_throws_dom("NotSupportedError", () => internals.setFormValue("x"));
+}, "internals are given once and only to custom elements");
+</script>

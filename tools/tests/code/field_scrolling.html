@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scrolling the text of a field</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<input id="long" style="width: 100px" value="0123456789012345678901234567890123456789">
+<input id="short" style="width: 100px" value="01">
+<input id="secret" type="password" style="width: 100px" value="0123456789012345678901234567890123456789">
+<input id="right" dir="rtl" style="width: 100px" value="0123456789012345678901234567890123456789">
+<script>
+const byId = id => document.getElementById(id);
+
+test(() => {
+    for (const id of ["long", "secret"]) {
+        const input = byId(id);
+        assert_greater_than(input.scrollWidth, input.clientWidth, id);
+        input.scrollLeft = 1e6;
+        assert_approx_equals(input.scrollLeft, input.scrollWidth - input.clientWidth, 1, id);
+        input.scrollLeft = 10;
+        assert_equals(input.scrollLeft, 10, id);
+    }
+}, "Text longer than the field can be scrolled to its end");
+
+test(() => {
+    const input = byId("short");
+    assert_equals(input.scrollWidth, input.clientWidth);
+    input.scrollLeft = 50;
+    assert_equals(input.scrollLeft, 0);
+}, "Text that fits does not scroll");
+
+test(() => {
+    const input = byId("right");
+    input.scrollLeft = 50;
+    assert_equals(input.scrollLeft, 0);
+    input.scrollLeft = -20;
+    assert_equals(input.scrollLeft, -20);
+}, "A field written from the right scrolls to the left");
+
+test(() => {
+    const input = byId("long");
+    input.scrollLeft = 1e6;
+    input.value = "short";
+    assert_equals(input.scrollLeft, 0);
+    assert_equals(input.scrollWidth, input.clientWidth);
+}, "A shorter value ends the scrolling");
+
+promise_test(async () => {
+    const input = byId("secret");
+    input.scrollLeft = 0;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const scrolled = new Promise(resolve => input.addEventListener("scroll", resolve, { once: true }));
+    input.scrollLeft = 30;
+    await scrolled;
+}, "Scrolling a field is announced");
+</script>

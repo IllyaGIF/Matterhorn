@@ -1,0 +1,211 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Shadows and conic gradients of a canvas</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const width = 240, height = 120;
+const make = (options) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas.getContext("2d", options);
+};
+const pixel = (context, x, y) => Array.from(context.getImageData(x, y, 1, 1).data);
+const near = (context, x, y, expected, tolerance, message) => assert_array_approx_equals(pixel(context, x, y), expected, tolerance, `${message} at ${x},${y}`);
+const picture = make();
+picture.fillStyle = "rgba(255, 0, 0, 0.5)";
+picture.fillRect(0, 0, 20, 20);
+picture.fillStyle = "red";
+picture.fillRect(20, 0, 20, 20);
+const casters = {
+    "a rectangle"(context) { context.fillRect(10, 20, 40.5, 30.25); },
+    "a disc"(context) { context.beginPath(); context.arc(40, 50, 20, 0, 7); context.fill(); },
+    "a ring"(context) { context.lineWidth = 6; context.beginPath(); context.arc(40, 50, 20, 0, 7); context.stroke(); },
+    "a curve"(context) { context.lineWidth = 5; context.beginPath(); context.moveTo(10, 20); context.bezierCurveTo(60, 10, 0, 90, 70, 80); context.stroke(); },
+    "a frame"(context) { context.strokeRect(12, 22, 40, 30); },
+    "a text"(context) { context.font = "30px sans-serif"; context.fillText("Wag", 10, 60); },
+    "an outlined text"(context) { context.font = "30px sans-serif"; context.strokeText("Wag", 10, 60); },
+    "a turned rectangle"(context) { context.save(); context.translate(40, 50); context.rotate(0.5); context.scale(2, 1); context.fillRect(-10, -15, 20, 30); context.restore(); },
+};
+for (const [name, draw] of Object.entries(casters)) {
+    test(() => {
+        const shadowed = make(), plain = make();
+        shadowed.fillStyle = shadowed.strokeStyle = "red";
+        shadowed.shadowColor = "blue";
+        shadowed.shadowOffsetX = 100;
+        shadowed.shadowOffsetY = 10;
+        draw(shadowed);
+        plain.fillStyle = plain.strokeStyle = "blue";
+        draw(plain);
+        const cast = shadowed.getImageData(100, 10, 100, 100).data, drawn = plain.getImageData(0, 0, 100, 100).data;
+        let covered = 0;
+        for (let index = 3; index < drawn.length; index += 4) {
+            covered += drawn[index];
+            assert_approx_equals(cast[index], drawn[index], 2, `alpha ${index}`);
+            if (drawn[index] > 20)
+                assert_array_approx_equals(cast.slice(index - 3, index), [0, 0, 255], 1, `color ${index}`);
+        }
+        assert_greater_than(covered, 5000);
+    }, `The shadow of ${name} repeats it at an offset without the transform`);
+}
+test(() => {
+    const context = make();
+    assert_equals(context.shadowColor, "rgba(0, 0, 0, 0)");
+    assert_array_equals([context.shadowBlur, context.shadowOffsetX, context.shadowOffsetY], [0, 0, 0]);
+    context.save();
+    context.shadowColor = "#0f08";
+    context.shadowBlur = 3;
+    context.shadowOffsetX = -4;
+    context.shadowOffsetY = "5";
+    context.shadowBlur = -1;
+    context.shadowBlur = NaN;
+    context.shadowOffsetX = Infinity;
+    context.shadowColor = "nothing";
+    context.shadowColor = context.createLinearGradient(0, 0, 1, 1);
+    assert_equals(context.shadowColor, "rgba(0, 255, 0, 0.533)");
+    assert_array_equals([context.shadowBlur, context.shadowOffsetX, context.shadowOffsetY], [3, -4, 5]);
+    context.restore();
+    assert_array_equals([context.shadowBlur, context.shadowOffsetX, context.shadowOffsetY], [0, 0, 0]);
+    context.shadowBlur = 7;
+    context.reset();
+    assert_equals(context.shadowBlur, 0);
+}, "Settings are checked, saved and reset");
+test(() => {
+    const context = make();
+    context.shadowColor = "blue";
+    context.shadowOffsetX = 100;
+    context.drawImage(picture.canvas, 10, 10);
+    near(context, 120, 20, [0, 0, 255, 128], 2, "half");
+    near(context, 140, 20, [0, 0, 255, 255], 0, "whole");
+    context.drawImage(picture.canvas, 20, 0, 20, 20, 10, 60, 60, 40);
+    near(context, 140, 80, [0, 0, 255, 255], 0, "scaled");
+}, "The shadow of an image follows its alpha");
+test(() => {
+    const context = make();
+    context.fillStyle = context.createPattern(picture.canvas, "no-repeat");
+    context.shadowColor = "blue";
+    context.shadowOffsetX = 100;
+    context.fillRect(0, 0, 90, 50);
+    near(context, 110, 10, [0, 0, 255, 128], 2, "pattern");
+    near(context, 130, 10, [0, 0, 255, 255], 0, "pattern");
+    near(context, 150, 10, [0, 0, 0, 0], 0, "pattern");
+    for (const gradient of [context.createLinearGradient(0, 0, 80, 0), context.createRadialGradient(0, 90, 0, 0, 90, 80)]) {
+        gradient.addColorStop(0, "red");
+        gradient.addColorStop(1, "rgba(255, 0, 0, 0)");
+        context.fillStyle = gradient;
+        context.fillRect(0, 60, 90, 60);
+        near(context, 140, 90, [0, 0, 255, 128], 5, "gradient");
+        context.clearRect(0, 0, width, height);
+    }
+}, "The shadow follows the alpha of patterns and gradients");
+test(() => {
+    const context = make();
+    context.shadowColor = "rgba(0, 0, 255, 0.5)";
+    context.shadowOffsetX = 100;
+    context.globalAlpha = 0.5;
+    context.fillStyle = "rgba(255, 0, 0, 0.8)";
+    context.fillRect(0, 0, 50, 50);
+    near(context, 120, 20, [0, 0, 255, 51], 2, "alpha");
+    context.globalAlpha = 1;
+    context.fillStyle = "rgb(0, 128, 0)";
+    context.fillRect(100, 60, 50, 50);
+    context.globalCompositeOperation = "destination-over";
+    context.shadowColor = "blue";
+    context.fillStyle = "red";
+    context.fillRect(20, 60, 100, 50);
+    near(context, 130, 80, [0, 128, 0, 255], 0, "under");
+    near(context, 170, 80, [0, 0, 255, 255], 0, "under");
+    near(context, 50, 80, [255, 0, 0, 255], 0, "under");
+}, "The shadow uses the opacity and the composite operation");
+test(() => {
+    const context = make();
+    context.beginPath();
+    context.arc(120, 60, 30, 0, 7);
+    context.clip();
+    context.shadowColor = "blue";
+    context.shadowOffsetX = 1000;
+    context.fillRect(-1000, 0, width, height);
+    near(context, 120, 60, [0, 0, 255, 255], 0, "inside");
+    near(context, 85, 60, [0, 0, 0, 0], 0, "outside");
+}, "The shadow of a shape outside of the canvas is clipped");
+for (const blur of [2, 5, 12, 16, 17, 30, 60]) {
+    test(() => {
+        const context = make(), sigma = blur / 2;
+        context.shadowColor = "blue";
+        context.shadowBlur = blur;
+        context.shadowOffsetX = 1000;
+        context.fillRect(-1200, -600, 320, 1320);
+        const row = context.getImageData(0, 60, width, 1).data;
+        const share = distance => {
+            let sum = 0;
+            for (let step = 0; step < 4000; ++step) {
+                const at = -6 + (distance / sigma + 6) * (step + 0.5) / 4000;
+                sum += Math.exp(-at * at / 2);
+            }
+            return sum * (distance / sigma + 6) / 4000 / Math.sqrt(2 * Math.PI);
+        };
+        for (let x = 0; x < width; x += 3)
+            assert_approx_equals(row[x * 4 + 3], 255 * share(120 - x - 0.5), 9, `column ${x}`);
+    }, `A blur of ${blur} spreads the edge as a normal distribution`);
+}
+test(() => {
+    const context = make();
+    context.shadowColor = "blue";
+    context.shadowBlur = 1e9;
+    context.shadowOffsetX = 5;
+    context.fillRect(0, 0, 50, 50);
+    context.shadowBlur = 0;
+    context.shadowOffsetX = 1e300;
+    context.fillRect(0, 0, 50, 50);
+    context.shadowOffsetX = 0;
+    context.shadowBlur = 1e-300;
+    context.fillRect(0, 0, 50, 50);
+    context.fillRect(-1e300, -1e300, 2e300, 2e300);
+    near(context, 20, 20, [0, 0, 0, 255], 0, "shape");
+}, "Extreme settings");
+test(() => {
+    const context = make();
+    context.fillStyle = "lime";
+    context.fillRect(0, 0, width, height);
+    context.shadowColor = "blue";
+    context.shadowOffsetX = 100;
+    context.clearRect(0, 0, 50, 50);
+    context.putImageData(context.createImageData(10, 10), 0, 60);
+    context.fillStyle = "transparent";
+    context.fillRect(0, 0, 50, 50);
+    near(context, 120, 20, [0, 255, 0, 255], 0, "cleared");
+    near(context, 105, 65, [0, 255, 0, 255], 0, "put");
+}, "Clearing, pixels and transparent shapes cast nothing");
+test(() => {
+    const context = make({ alpha: false });
+    context.shadowColor = "white";
+    context.shadowOffsetX = 100;
+    context.fillRect(0, 0, 50, 50);
+    near(context, 120, 20, [255, 255, 255, 255], 0, "shadow");
+    near(context, 170, 20, [0, 0, 0, 255], 0, "backdrop");
+}, "A canvas without alpha");
+test(() => {
+    const context = make();
+    const paint = (angle, x, y) => {
+        const gradient = context.createConicGradient(angle, x, y);
+        gradient.addColorStop(0, "rgb(0, 0, 0)");
+        gradient.addColorStop(1, "rgb(200, 0, 0)");
+        context.fillStyle = gradient;
+        context.fillRect(-200, -200, 600, 600);
+    };
+    const quarters = (first, x, y, message) => [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([dx, dy], index) =>
+        near(context, x + dx * 40, y + dy * 40, [(first + index * 50) % 200, 0, 0, 255], 2, message));
+    paint(-Math.PI / 4, 60, 60);
+    quarters(25, 60, 60, "start");
+    paint(-Math.PI / 4 - 20 * Math.PI, 60, 60);
+    quarters(25, 60, 60, "many turns");
+    context.translate(100, 60);
+    context.rotate(Math.PI / 2);
+    paint(Math.PI / 4, 0, 0);
+    quarters(125, 100, 60, "turned");
+    assert_throws_js(TypeError, () => context.createConicGradient(NaN, 0, 0));
+    assert_throws_js(TypeError, () => context.createConicGradient(0, 0, Infinity));
+}, "A conic gradient turns clockwise from its angle");
+</script>

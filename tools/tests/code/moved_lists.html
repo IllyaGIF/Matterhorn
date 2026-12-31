@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Node lists of nodes that move between frames</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const markup = "<section><p class=item title=t><i>one</i><b>two</b></p></section>";
+const open = () => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    return { frame, inner: frame.contentDocument };
+};
+const place = (owner, code = markup) => {
+    owner.body.insertAdjacentHTML("beforeend", code);
+    return owner.body.lastChild;
+};
+const parsed = () => new DOMParser().parseFromString("", "text/html");
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const routes = {
+    "from a frame to the page": () => { const { frame, inner } = open(); return [frame, inner, document]; },
+    "from the page to a frame": () => { const { frame, inner } = open(); return [frame, document, inner]; },
+    "from a parsed document to a frame": () => { const { frame, inner } = open(); return [frame, parsed(), inner]; },
+    "from a frame to a parsed document": () => { const { frame, inner } = open(); return [frame, inner, parsed()]; },
+};
+for (const [name, route] of Object.entries(routes)) {
+    test(() => {
+        const [frame, from, to] = route(), node = place(from), item = node.firstChild;
+        const lists = [item.childNodes, item.children, node.getElementsByTagName("i"), node.getElementsByClassName("item")];
+        assert_array_equals(lists.map(list => list.length), [2, 2, 1, 1]);
+        to.body.append(node);
+        assert_array_equals(lists.map(list => list.length), [2, 2, 1, 1]);
+        assert_equals(lists[0][0], item.firstChild);
+        assert_equals(lists[1].item(1), item.lastChild);
+        assert_equals(lists[2][0], item.firstChild);
+        assert_equals(lists[3][0], item);
+        assert_equals(item.childNodes, lists[0]);
+        item.append(to.createElement("u"));
+        assert_equals(lists[0].length, 3);
+        assert_equals(lists[0][2].localName, "u");
+        node.remove();
+        frame.remove();
+    }, "Live lists follow a node " + name);
+    test(() => {
+        const [frame, from, to] = route(), node = place(from), all = node.querySelectorAll("*"), some = from.querySelectorAll("section b");
+        to.body.append(node);
+        assert_array_equals(Array.from(all, each => each.localName), ["p", "i", "b"]);
+        assert_equals(all[0], node.firstChild);
+        assert_equals(all[2], node.firstChild.lastChild);
+        assert_equals(some[some.length - 1], node.firstChild.lastChild);
+        assert_equals(all[1].ownerDocument, to);
+        node.remove();
+        frame.remove();
+    }, "Static lists keep their nodes " + name);
+    promise_test(async () => {
+        const [frame, from, to] = route();
+        const node = place(from, "<form><input name=first><select><option id=x>1<option>2</select></form>");
+        const select = node.querySelector("select"), options = select.options, controls = node.elements, list = node.querySelectorAll("option");
+        assert_equals(options.length, 2);
+        assert_equals(controls.length, 2);
+        to.body.append(node);
+        frame.remove();
+        for (let pass = 0; pass < 3; ++pass) {
+            const filler = place(document, "<div>" + "<b><u>text</u></b>".repeat(100) + "</div>");
+            filler.remove();
+            await pause(30);
+            assert_true(list.length === 2);
+            for (const read of [() => options.namedItem("x"), () => options[0], () => controls.namedItem("first"), () => controls[0], () => list[0], () => list.forEach(each => each)]) {
+                try { read(); } catch { }
+            }
+        }
+    }, "Lists stay usable after the frame is gone, " + name);
+}
+</script>

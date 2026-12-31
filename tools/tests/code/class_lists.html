@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editing the words of an attribute</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const words = value => [...new Set((value ?? "").split(/[\t\n\f\r ]+/).filter(Boolean))];
+const model = {
+    add: (value, word) => [...new Set([...words(value), word])].join(" "),
+    remove: (value, word) => value === null ? null : words(value).filter(other => other !== word).join(" "),
+};
+const starts = [null, "", " ", "a", "a b", " a  a\tb\n", "b c a", "ab a-b", "\u0436 a", "A"];
+const names = ["a", "b", "ab", "\u0436", "A", "z"];
+
+for (const observed of [false, true]) {
+    test(t => {
+        const observer = new MutationObserver(() => {});
+        t.add_cleanup(() => observer.disconnect());
+        for (const start of starts) {
+            for (const name of names) {
+                const make = () => {
+                    const element = document.createElement("p");
+                    if (start !== null)
+                        element.className = start;
+                    if (observed)
+                        observer.observe(element, { attributes: true });
+                    return element;
+                };
+                const check = (element, expected, label) => {
+                    assert_equals(element.getAttribute("class"), expected, `${label} ${JSON.stringify(start)} ${name}`);
+                    assert_equals(element.classList.length, words(expected).length, "length");
+                };
+                const present = words(start).includes(name);
+                assert_equals(make().classList.contains(name), present);
+                for (const kind of ["add", "remove"]) {
+                    const element = make();
+                    assert_equals(element.classList[kind](name), undefined);
+                    check(element, model[kind](start, name), kind);
+                }
+                for (const force of [undefined, true, false, null, 1]) {
+                    const element = make(), wanted = force === undefined ? !present : !!force;
+                    assert_equals(element.classList.toggle(name, force), wanted);
+                    check(element, wanted === present ? start : model[wanted ? "add" : "remove"](start, name), `toggle ${force}`);
+                }
+            }
+        }
+    }, observed ? "Words change the same way under an observer" : "Adding, removing and toggling a word");
+}
+
+test(() => {
+    const element = document.createElement("p"), list = element.classList;
+    for (const call of ["add", "remove", "toggle"]) {
+        assert_throws_dom("SyntaxError", () => list[call](""));
+        assert_throws_dom("InvalidCharacterError", () => list[call]("a b"));
+        assert_throws_dom("InvalidCharacterError", () => list[call]("\t"));
+    }
+    assert_throws_dom("SyntaxError", () => list.add("a", ""));
+    assert_throws_js(TypeError, () => list.toggle());
+    assert_false(element.hasAttribute("class"));
+    list.add(null, 5);
+    list.add({ toString: () => "text" });
+    assert_equals(element.className, "null 5 text");
+    assert_true(list.toggle(undefined));
+    assert_equals(element.className, "null 5 text undefined");
+}, "Wrong words and conversions");
+
+test(t => {
+    const element = document.createElement("p"), observer = new MutationObserver(() => {});
+    t.add_cleanup(() => observer.disconnect());
+    observer.observe(element, { attributes: true, attributeOldValue: true });
+    element.classList.add("a");
+    element.classList.add("a");
+    element.classList.toggle("a", true);
+    element.classList.remove("b");
+    element.classList.toggle("a");
+    assert_array_equals(observer.takeRecords().map(record => record.oldValue), [null, "a", "a", "a"]);
+}, "Every edit of the attribute is recorded");
+
+test(t => {
+    const calls = [];
+    customElements.define("class-watcher", class extends HTMLElement {
+        static observedAttributes = ["class"];
+        attributeChangedCallback(name, before, after) { calls.push(`${before}>${after}`); }
+    });
+    const element = document.createElement("class-watcher");
+    element.classList.add("a");
+    element.classList.toggle("b");
+    element.classList.remove("a");
+    assert_array_equals(calls, ["null>a", "a>a b", "a b>b"]);
+}, "A custom element hears every edit");
+
+test(t => {
+    const style = document.createElement("style"), element = document.createElement("p");
+    style.textContent = "p.wide { width: 77px }";
+    document.body.append(style, element);
+    t.add_cleanup(() => { style.remove(); element.remove(); });
+    element.classList.add("wide");
+    assert_equals(getComputedStyle(element).width, "77px");
+    element.classList.toggle("wide");
+    assert_not_equals(getComputedStyle(element).width, "77px");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    svg.classList.add("x");
+    assert_equals(svg.getAttribute("class"), "x");
+    const link = document.createElement("link");
+    link.relList.add("stylesheet");
+    assert_equals(link.rel, "stylesheet");
+}, "Styles, SVG and other attributes");
+</script>

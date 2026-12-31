@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0 } input, textarea { position: absolute; left: 10px; width: 150px; height: 30px; box-sizing: border-box }</style>
+<input id="one" style="top: 10px"><textarea id="two" style="top: 60px"></textarea>
+<div style="height: 900px"></div>
+<script>
+const report = event => parent.postMessage({ type: event.type, target: event.target.id, key: event.key, value: event.target.value }, "*");
+for (const name of ["focus", "keydown", "input", "keyup"])
+    document.addEventListener(name, report, true);
+</script>

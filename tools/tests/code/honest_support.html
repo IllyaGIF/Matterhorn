@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id="sheet"></style>
+</head>
+<body>
+<div id="page"></div>
+<script>
+const page = document.getElementById("page");
+const absent = {
+    "shape-outside": "circle(50%)", "shape-margin": "5px", "anchor-name": "--a", "position-anchor": "--a", "position-area": "top", "position-try": "flip-block",
+    "initial-letter": "2", "text-box-trim": "trim-both", "text-box": "trim-both cap alphabetic", "animation-timeline": "scroll()", "animation-range": "entry",
+    "scroll-timeline": "--a", "view-timeline": "--a", "view-transition-name": "a", "mix-blend-mode": "multiply", "background-blend-mode": "multiply",
+    "backdrop-filter": "blur(2px)", "offset-path": "circle(5px)", "offset": "circle(5px)", "text-emphasis": "dot", "-webkit-text-stroke": "1px red",
+    "column-rule": "1px solid red", "ruby-position": "under", "interpolate-size": "allow-keywords",
+};
+const refused = [
+    ["left", "anchor(right)"], ["width", "anchor-size(width)"], ["align-self", "anchor-center"], ["image-rendering", "pixelated"],
+    ["text-underline-position", "under"], ["text-decoration", "spelling-error"],
+];
+const present = [
+    ["display", "grid"], ["position", "sticky"], ["aspect-ratio", "2"], ["list-style", "square inside"], ["list-style", "url(a.png)"], ["list-style-image", "url(a.png)"], ["animation", "a 1s both"], ["font", "10px serif"],
+    ["text-decoration", "underline wavy red"], ["columns", "2"], ["filter", "blur(2px)"], ["mask", "none, none"], ["mask", "linear-gradient(red, blue), url(a.png) content-box"], ["-webkit-mask", "url(a.png), url(b.png)"], ["stroke-dasharray", "5"], ["stroke-dashoffset", "2px"], ["clip-path", "circle(5px)"], ["content", "'a' counter(b)"], ["font-variant", "small-caps"],
+];
+
+test(() => {
+    for (const [name, value] of Object.entries(absent)) {
+        assert_false(CSS.supports(name, value), name);
+        assert_false(CSS.supports(`(${name}: ${value})`), `(${name})`);
+        assert_false(CSS.supports(name, "initial"), name + " initial");
+        assert_false(name in page.style, name + " in style");
+        assert_false(name.replace(/-(.)/g, (whole, letter) => letter.toUpperCase()) in getComputedStyle(page), name + " in computed style");
+        page.style.setProperty(name, value);
+        assert_equals(page.style.length, 0, name);
+        assert_equals(getComputedStyle(page).getPropertyValue(name), "", name);
+    }
+}, "Properties without an effect are unknown");
+
+test(() => {
+    for (const [name, value] of refused)
+        assert_false(CSS.supports(name, value), `${name}: ${value}`);
+    for (const [name, value] of present)
+        assert_true(CSS.supports(name, value), `${name}: ${value}`);
+}, "Values without an effect are refused");
+
+test(() => {
+    page.style.cssText = "mask: linear-gradient(red, blue), url(a.png) no-repeat";
+    assert_equals(page.style.mask, "linear-gradient(red, blue), url(\"a.png\") no-repeat");
+    page.style.cssText = "";
+}, "Layers of a mask are read back");
+
+test(() => {
+    sheet.textContent = "@supports (shape-outside: circle()) { #page { top: 1px; } } @supports not (shape-outside: circle()) { #page { top: 2px; } }"
+        + "#page { list-style: none url(a.png); color: rgb(1, 2, 3); mix-blend-mode: multiply; }";
+    const style = getComputedStyle(page);
+    assert_equals(style.top, "2px");
+    assert_equals(style.listStyleType, "none");
+    assert_equals(style.color, "rgb(1, 2, 3)");
+}, "Style sheets take the fallback");
+
+test(() => {
+    for (const [name, value] of present.filter(([name]) => ["list-style", "animation", "font", "font-variant", "text-decoration"].includes(name))) {
+        page.style.cssText = "";
+        page.style.setProperty(name, value);
+        assert_not_equals(page.style.getPropertyValue(name), "", name);
+        for (const longhand of page.style)
+            assert_true(longhand in page.style, longhand);
+        const written = page.style.cssText;
+        page.style.cssText = written;
+        assert_equals(page.style.cssText, written);
+        page.style.removeProperty(name);
+        assert_equals(page.style.length, 0, name);
+    }
+}, "Shorthands keep working without their absent parts");
+
+test(() => {
+    for (const selector of [":user-invalid", ":picture-in-picture", ":open", ":muted", ":local-link", "::highlight(a)", "::view-transition-group(*)"])
+        assert_false(CSS.supports(`selector(${selector})`), selector);
+    for (const selector of [":has(a)", ":focus-visible", ":is(a, b)", "::part(a)", "::marker", ":popover-open"])
+        assert_true(CSS.supports(`selector(${selector})`), selector);
+}, "Selectors that never match are refused");
+</script>
+</body>
+</html>

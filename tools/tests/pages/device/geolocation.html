@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Геолокация</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js?feature=bidi"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script>
+const place = { latitude: 50.45, longitude: 30.52, accuracy: 12, altitude: 179, altitudeAccuracy: 4, heading: 90, speed: 2 };
+const permit = state => test_driver.bidi.permissions.set_permission({ descriptor: { name: "geolocation" }, state });
+const move = coordinates => test_driver.bidi.emulation.set_geolocation_override({ coordinates });
+const locate = options => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+const drive = command => console.log("MH-DRIVE " + JSON.stringify([location.href, command]));
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+const state = async () => (await navigator.permissions.query({ name: "geolocation" })).state;
+
+promise_test(async () => {
+    assert_equals(await state(), "prompt");
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    const changed = new Promise(resolve => { status.onchange = resolve; });
+    await move(place);
+    let settled = false;
+    const first = locate().finally(() => { settled = true; });
+    const second = locate();
+    await pause(200);
+    assert_false(settled, "без ответа данных нет");
+    drive("answer granted");
+    const { coords, timestamp } = await first;
+    await second;
+    await changed;
+    assert_equals(status.state, "granted");
+    for (const name of Object.keys(place))
+        assert_equals(coords[name], place[name], name);
+    assert_less_than(Math.abs(timestamp - Date.now()), 5000);
+}, "Вопрос задаётся, ответ запоминается, координаты приходят");
+
+promise_test(async () => {
+    await permit("granted");
+    await move(place);
+    const seen = [];
+    let next;
+    const watch = navigator.geolocation.watchPosition(({ coords }) => { seen.push(coords.latitude); next?.(); });
+    assert_greater_than(watch, 0);
+    await new Promise(resolve => { next = resolve; });
+    const moved = new Promise(resolve => { next = resolve; });
+    await move({ ...place, latitude: 51 });
+    await moved;
+    navigator.geolocation.clearWatch(watch);
+    await move({ ...place, latitude: 52 });
+    await pause(100);
+    assert_equals(seen.at(-1), 51);
+}, "watchPosition следит, clearWatch останавливает");
+
+promise_test(async () => {
+    await permit("granted");
+    await move({ ...place, speed: 0 });
+    assert_equals((await locate()).coords.heading, null);
+    await move({ latitude: 1, longitude: 2, accuracy: 3 });
+    const { coords } = await locate();
+    for (const name of ["altitude", "altitudeAccuracy", "heading", "speed"])
+        assert_equals(coords[name], null, name);
+}, "Чего устройство не знает, то null");
+
+promise_test(async () => {
+    await permit("granted");
+    await move(place);
+    const known = await locate();
+    await move({ ...place, latitude: 10 });
+    assert_equals(await locate({ maximumAge: Infinity }), known);
+    assert_equals((await locate()).coords.latitude, 10);
+}, "maximumAge берёт известное место");
+
+promise_test(async () => {
+    await permit("granted");
+    await move(null);
+    const error = await locate({ timeout: 50 }).catch(error => error);
+    assert_true(error instanceof GeolocationPositionError);
+    assert_equals(error.code, error.TIMEOUT);
+    drive("location unavailable");
+    await pause(100);
+    assert_equals((await locate().catch(error => error)).code, 2);
+    drive("location denied");
+    await pause(100);
+    assert_equals((await locate().catch(error => error)).code, 1);
+}, "Коды ошибок");
+
+promise_test(async () => {
+    await permit("denied");
+    await move(place);
+    const error = await locate().catch(error => error);
+    assert_equals(error.code, error.PERMISSION_DENIED);
+    assert_equals(await state(), "denied");
+}, "Без разрешения координат нет");
+
+promise_test(async () => {
+    await permit("granted");
+    await move(place);
+    const frame = document.createElement("iframe");
+    const ask = allow => new Promise(resolve => {
+        addEventListener("message", event => resolve(event.data), { once: true });
+        frame.allow = allow;
+        frame.src = `http://127.0.0.1:${location.port}/matterhorn/device/resources/locate.html?${Math.random()}`;
+        document.body.append(frame);
+    });
+    assert_equals(await ask(""), 1);
+    assert_equals(await ask("geolocation"), place.latitude);
+    frame.remove();
+}, "Чужой фрейм получает место только через allow");
+
+promise_test(async () => {
+    await permit("granted");
+    await move(place);
+    let count = 0;
+    const watch = navigator.geolocation.watchPosition(() => ++count);
+    await pause(100);
+    drive("visible 0");
+    await pause(100);
+    const before = count;
+    drive("location 5 6 7");
+    await pause(100);
+    assert_equals(count, before, "в фоне тихо");
+    drive("visible 1");
+    await pause(200);
+    assert_greater_than(count, before);
+    navigator.geolocation.clearWatch(watch);
+}, "Скрытая страница места не получает");
+</script>

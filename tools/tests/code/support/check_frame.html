@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body { margin: 0; touch-action: manipulation }
+#box { position: absolute; left: 10px; top: 10px; width: 40px; height: 40px; border: 1px solid; opacity: 1 }
+#box input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0 }
+#answer { position: absolute; left: 10px; top: 70px; width: 200px; height: 30px; box-sizing: border-box }
+#track { position: absolute; left: 10px; top: 120px; width: 280px; height: 40px; background: #ddd }
+#knob { position: absolute; left: 0; top: 0; width: 40px; height: 40px; background: #46f; touch-action: none }
+#old { position: absolute; left: 0; top: 0; width: 40px; height: 40px; background: #a4f }
+</style>
+<div id="box"><input type="checkbox" id="human"></div>
+<input id="answer" autocomplete="off">
+<div id="track"><div id="knob"></div></div>
+<div id="track" style="top: 180px"><div id="old"></div></div>
+<script>
+const say = message => parent.postMessage(message, "*");
+const human = document.getElementById("human"), answer = document.getElementById("answer"), knob = document.getElementById("knob"), old = document.getElementById("old");
+human.addEventListener("change", event => say({ checked: human.checked, trusted: event.isTrusted }));
+answer.addEventListener("input", () => say({ answer: answer.value }));
+let origin = null;
+const place = (target, x) => { target.style.left = `${Math.max(0, Math.min(240, x))}px`; };
+knob.addEventListener("pointerdown", event => { origin = event.clientX; knob.setPointerCapture(event.pointerId); });
+knob.addEventListener("pointermove", event => { if (origin !== null) place(knob, event.clientX - origin); });
+knob.addEventListener("pointerup", event => { origin = null; say({ knob: knob.offsetLeft, type: event.pointerType, trusted: event.isTrusted }); });
+knob.addEventListener("pointercancel", () => say({ cancelled: "knob" }));
+let start = 0;
+old.addEventListener("touchstart", event => { start = event.touches[0].clientX; event.preventDefault(); }, { passive: false });
+old.addEventListener("touchmove", event => { place(old, event.touches[0].clientX - start); event.preventDefault(); }, { passive: false });
+old.addEventListener("touchend", event => say({ old: old.offsetLeft, trusted: event.isTrusted }));
+old.addEventListener("touchcancel", () => say({ cancelled: "old" }));
+</script>

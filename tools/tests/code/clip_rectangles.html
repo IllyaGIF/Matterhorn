@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clip rectangles and touches</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+body { margin: 0 }
+#page { height: 300px }
+.box { position: absolute; left: 0; top: 0; width: 200px; height: 200px }
+</style>
+<body>
+<div id=page></div>
+<script>
+const place = (style, markup = "") => {
+    const box = document.createElement("div");
+    box.className = "box";
+    box.style.cssText = style;
+    box.innerHTML = markup;
+    document.body.append(box);
+    return box;
+};
+const page = document.getElementById("page");
+const at = (x, y) => document.elementFromPoint(x, y);
+test(t => {
+    const box = place("clip: rect(0, 0, 0, 0); width: 100%; height: 100%", "<span>hidden</span>");
+    t.add_cleanup(() => box.remove());
+    assert_equals(at(5, 5), page);
+    box.style.clip = "auto";
+    assert_equals(at(100, 100), box);
+    box.style.clip = "rect(0 0 0 0)";
+    assert_equals(at(5, 5), page);
+}, "An empty rectangle hides the whole box");
+test(t => {
+    const box = place("clip: rect(20px, 100px, auto, 10px)");
+    t.add_cleanup(() => box.remove());
+    assert_equals(at(50, 50), box);
+    assert_equals(at(50, 199), box);
+    for (const [x, y] of [[50, 10], [5, 50], [150, 50]])
+        assert_equals(at(x, y), page);
+}, "Offsets are measured from the top left corner");
+test(t => {
+    const box = place("clip: rect(0, 50px, 50px, 0)", "<div class=box id=inside></div><div class=box style='z-index: 2; left: 100px' id=raised></div>");
+    t.add_cleanup(() => box.remove());
+    assert_equals(at(25, 25).id, "inside");
+    assert_equals(at(120, 25), page);
+    assert_equals(at(25, 120), page);
+}, "Positioned descendants are clipped too");
+test(t => {
+    const box = place("clip: rect(0, 50px, 50px, 0); overflow: auto", "<div style='height: 1000px'><p id=low style='margin: 0; padding-top: 300px; position: relative'></p></div>");
+    t.add_cleanup(() => box.remove());
+    box.scrollTop = 100;
+    assert_equals(at(25, 25).id, "low");
+    assert_equals(at(25, 75), page);
+}, "Scrolling does not move the rectangle");
+test(t => {
+    const box = place("clip: rect(0, 0, 0, 0); position: relative");
+    t.add_cleanup(() => box.remove());
+    assert_equals(at(25, box.getBoundingClientRect().top + 25) ?? box, box);
+}, "Only absolutely positioned boxes are clipped");
+</script>

@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dates the system formatter cannot write</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const date = new Date(Date.UTC(2026, 11, 29, 15, 4, 5));
+const plain = text => text.replace(/[\u2009\u202f\u00a0]/g, " ");
+test(() => {
+    const options = { hour: "numeric", minute: "2-digit", timeZone: "UTC" };
+    assert_equals(plain(new Intl.DateTimeFormat("en-u-hc-h23", options).format(date)), "15:04");
+    assert_equals(new Intl.DateTimeFormat("en-u-hc-h23", options).resolvedOptions().hourCycle, "h23");
+}, "An hour cycle in the language tag");
+test(() => {
+    const options = { hour: "numeric", dayPeriod: "long", timeZone: "UTC" };
+    assert_equals(plain(date.toLocaleTimeString("en", options)), "3 in the afternoon");
+    assert_equals(plain(new Intl.DateTimeFormat("en", options).formatToParts(date).map(part => part.value).join("")), "3 in the afternoon");
+}, "A period of the day");
+test(() => {
+    const format = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const next = new Date(+date + 86400000);
+    assert_equals(plain(format.formatRange(date, next)), "Dec 29 – 30, 2026");
+    assert_equals(plain(format.formatRangeToParts(date, next).map(part => part.value).join("")), "Dec 29 – 30, 2026");
+}, "A range of dates");
+test(() => {
+    const options = { month: "long", day: "numeric", year: "numeric", hour: "numeric", hourCycle: "h23", timeZone: "UTC", numberingSystem: "arab" };
+    assert_regexp_match(new Intl.DateTimeFormat("en", options).format(date), /٢٠٢٦/);
+}, "Digits of another numbering system");
+</script>

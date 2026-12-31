@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A worker that runs out of memory</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+promise_test(async t => {
+    const source = "const kept = []; for (;;) kept.push(new Array(10000).fill(1.5));";
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    t.add_cleanup(() => worker.terminate());
+    await new Promise(resolve => {
+        worker.onerror = event => {
+            event.preventDefault();
+            resolve();
+        };
+    });
+    const next = new Worker(URL.createObjectURL(new Blob(["postMessage(1)"], { type: "text/javascript" })));
+    t.add_cleanup(() => next.terminate());
+    assert_equals(await new Promise(resolve => { next.onmessage = event => resolve(event.data); }), 1);
+}, "The worker stops with an error and the page goes on");
+</script>

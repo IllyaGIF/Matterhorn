@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<script src="window_reach.js"></script>
+<script>
+const commands = {
+    tamper: () => tamper(parent),
+    exercise: () => exercise(parent),
+    caught: () => caught.length,
+    act: () => actOnOther(parent),
+    stack: () => foreignStack(),
+};
+for (const type of ["focus", "blur", "message", "error"])
+    addEventListener(type, function () { inspectStack(); });
+addEventListener("message", event => {
+    if (event.source === parent && event.data.command)
+        parent.postMessage({ id: event.data.id, answer: commands[event.data.command]() }, "*");
+});
+parent.postMessage({ ready: true }, "*");
+</script>

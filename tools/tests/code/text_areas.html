@@ -1,0 +1,159 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lines of a text area</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+textarea { width: 200px; height: 60px; padding: 4px; border: 1px solid; font: 16px/20px monospace; }
+</style>
+<body>
+<textarea id="area"></textarea>
+<script>
+const area = document.getElementById("area");
+const words = count => Array.from({ length: count }, (_, index) => "word" + index % 10).join(" ");
+const reset = text => {
+    area.removeAttribute("style");
+    area.removeAttribute("wrap");
+    area.scrollTop = 0;
+    area.value = text;
+};
+
+test(() => {
+    reset("one");
+    assert_equals(area.scrollHeight, 60 + 8);
+    area.value = words(40);
+    assert_greater_than(area.scrollHeight, 150);
+    assert_equals(area.scrollWidth, area.clientWidth);
+    area.value = "one";
+    assert_equals(area.scrollHeight, 60 + 8);
+}, "Long text is wrapped and gives the area its scroll height");
+
+test(() => {
+    reset("a".repeat(200));
+    assert_greater_than(area.scrollHeight, 100);
+    assert_equals(area.scrollWidth, area.clientWidth);
+}, "A word longer than the area is broken");
+
+test(() => {
+    reset(words(40));
+    area.setAttribute("wrap", "off");
+    assert_equals(area.scrollHeight, 60 + 8);
+    assert_greater_than(area.scrollWidth, 1000);
+    area.removeAttribute("wrap");
+    area.style.whiteSpace = "pre";
+    assert_greater_than(area.scrollWidth, 1000);
+}, "Lines are kept whole when wrapping is off");
+
+test(() => {
+    reset("a\nb\nc\nd");
+    area.style.whiteSpace = "normal";
+    assert_equals(area.scrollHeight, 4 * 20 + 8);
+}, "Line breaks are kept with any white-space");
+
+test(() => {
+    reset("a\nb\nc\nd\n");
+    assert_equals(area.scrollHeight, 5 * 20 + 8);
+    area.value = "a\nb\nc\nd";
+    assert_equals(area.scrollHeight, 4 * 20 + 8);
+}, "A line break at the end opens a new line");
+
+test(() => {
+    reset("a\n".repeat(20));
+    area.scrollTop = 1e6;
+    assert_equals(area.scrollTop, 21 * 20 + 8 - 68);
+    area.value = "a";
+    assert_equals(area.scrollTop, 0);
+}, "The text scrolls to its end and returns when it becomes short");
+
+test(() => {
+    reset(words(5));
+    area.style.overflow = "hidden";
+    let before = 0;
+    for (const count of [5, 20, 60]) {
+        area.value = words(count);
+        area.style.height = "auto";
+        area.style.height = area.scrollHeight - 8 + "px";
+        assert_equals(area.scrollHeight, area.clientHeight);
+        assert_greater_than(area.clientHeight, before);
+        before = area.clientHeight;
+    }
+}, "An area can grow with its text");
+
+test(() => {
+    reset("");
+    area.placeholder = words(40);
+    assert_greater_than(area.scrollHeight, 150);
+    area.value = "one";
+    assert_equals(area.scrollHeight, 60 + 8);
+    area.value = "";
+    assert_greater_than(area.scrollHeight, 150);
+    area.removeAttribute("placeholder");
+    assert_equals(area.scrollHeight, 60 + 8);
+}, "A long hint is wrapped and gives way to text");
+
+test(() => {
+    reset(words(40));
+    const narrow = area.scrollHeight;
+    area.style.width = "600px";
+    assert_less_than(area.scrollHeight, narrow);
+    area.style.fontSize = "32px";
+    assert_greater_than(area.scrollHeight, narrow / 2);
+}, "Lines follow the width and the font of the area");
+
+test(() => {
+    const block = document.createElement("div");
+    block.dir = "rtl";
+    block.style.cssText = "width: 200px; font: 16px/20px monospace; white-space: pre-wrap; text-align: right";
+    block.textContent = "\u05d0\u05d1\u05d2\u05d3 ".repeat(12);
+    document.body.append(block);
+    const range = document.createRange();
+    range.setStart(block.firstChild, 0);
+    range.setEnd(block.firstChild, 4);
+    assert_approx_equals(range.getBoundingClientRect().right, block.getBoundingClientRect().right, 1);
+    block.remove();
+    reset("\u05d0\u05d1\u05d2\u05d3 ".repeat(40));
+    area.dir = "rtl";
+    assert_equals(area.scrollWidth, area.clientWidth);
+    area.removeAttribute("dir");
+}, "Spaces at the end of a line do not move text written from the right");
+
+test(() => {
+    const text = "\u05d0\u05d1\u05d2\u05d3".repeat(20);
+    const field = document.createElement("input");
+    field.style.cssText = "width: 200px; font: 16px/20px monospace";
+    field.value = text;
+    document.body.append(field);
+    reset(text);
+    area.style.whiteSpace = "pre";
+    for (const control of [area, field]) {
+        control.style.unicodeBidi = "plaintext";
+        assert_equals(control.scrollWidth, control.clientWidth, control.localName);
+        control.value = "word".repeat(20);
+        assert_greater_than(control.scrollWidth, control.clientWidth, control.localName);
+        control.value = text;
+        control.dir = "rtl";
+        assert_greater_than(control.scrollWidth, control.clientWidth, control.localName);
+        control.removeAttribute("dir");
+    }
+    field.remove();
+}, "The text decides the direction of a line with unicode-bidi: plaintext");
+
+test(() => {
+    reset("");
+    area.textContent = words(40);
+    area.form;
+    const copy = document.createElement("textarea");
+    copy.textContent = words(40);
+    document.body.append(copy);
+    assert_greater_than(copy.scrollHeight, 150);
+    copy.remove();
+}, "Text from the markup is wrapped too");
+
+test(() => {
+    reset(words(40));
+    assert_equals(document.elementFromPoint(area.offsetLeft + 20, area.offsetTop + 20), area);
+    area.style.display = "block";
+    area.style.width = "auto";
+    assert_less_than(area.offsetWidth, 400);
+}, "The area stays one element with its own width");
+</script>

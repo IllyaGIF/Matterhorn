@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sizes of elements while the page is loading</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>body { margin: 0 } #frame { position: relative; width: 200px; height: 100px }</style>
+<body>
+<div id="first" style="height: 20px">first</div>
+<script>
+const firstHeight = first.offsetHeight;
+</script>
+<div id="frame"><p id="inside" style="position: absolute; margin: 0; width: 20px; height: 10px; right: 10%"></p></div>
+<script>
+const seen = { left: inside.offsetLeft, height: frame.offsetHeight, computed: getComputedStyle(inside).left };
+document.write("<div id=written style='height: 7px'></div>");
+seen.written = written.offsetHeight;
+</script>
+<script>
+test(() => {
+    assert_equals(firstHeight, 20);
+    assert_equals(seen.left, 160);
+    assert_equals(seen.height, 100);
+    assert_equals(seen.computed, "160px");
+}, "A script sees the sizes of elements parsed after an earlier measurement");
+
+test(() => {
+    assert_equals(seen.written, 7);
+}, "A script sees the sizes of elements it has written");
+
+test(() => {
+    const element = document.createElement("div");
+    element.style.cssText = "position: relative; left: 10%; margin: 10%; padding: 5%; width: 50px; height: 20px; transform-origin: 50% 25%";
+    frame.append(element);
+    const style = getComputedStyle(element);
+    assert_equals(style.margin, "20px");
+    assert_equals(style.padding, "10px");
+    assert_equals(style.inset, "0px -20px 0px 20px");
+    assert_equals(style.transformOrigin, "35px 10px");
+    assert_equals(style.minWidth, "0px");
+    element.style.display = "none";
+    assert_equals(style.margin, "10%");
+    element.remove();
+}, "Computed lengths are used pixels when the element has a box");
+</script>

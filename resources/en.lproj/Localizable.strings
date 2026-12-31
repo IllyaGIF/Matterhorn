@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%.0f KB</key>
+	<string>%.0f KB</string>
+	<key>%.1f MB</key>
+	<string>%.1f MB</string>
+	<key>%.2f GB</key>
+	<string>%.2f GB</string>
+	<key>%@ of %@</key>
+	<string>%@ of %@</string>
+	<key>A browser for older iPhones and iPads</key>
+	<string>A browser for older iPhones and iPads</string>
+	<key>Ad blocking</key>
+	<string>Ad blocking</string>
+	<key>Ad filters: AdAway and RU AdList, CC BY 3.0 licence</key>
+	<string>Ad filters: AdAway and RU AdList, CC BY 3.0 licence</string>
+	<key>Add bookmark</key>
+	<string>Add bookmark</string>
+	<key>Address of the home page</key>
+	<string>Address of the home page</string>
+	<key>Allow</key>
+	<string>Allow</string>
+	<key>Allow this site to show notifications?</key>
+	<string>Allow this site to show notifications?</string>
+	<key>Allow this site to use the motion sensors?</key>
+	<string>Allow this site to use the motion sensors?</string>
+	<key>Allow this site to use your location?</key>
+	<string>Allow this site to use your location?</string>
+	<key>Always desktop version</key>
+	<string>Always desktop version</string>
+	<key>Appearance</key>
+	<string>Appearance</string>
+	<key>Back</key>
+	<string>Back</string>
+	<key>Block ads</key>
+	<string>Block ads</string>
+	<key>Block pop-ups</key>
+	<string>Block pop-ups</string>
+	<key>Bookmark</key>
+	<string>Bookmark</string>
+	<key>Bookmarks</key>
+	<string>Bookmarks</string>
+	<key>Cancel</key>
+	<string>Cancel</string>
+	<key>Check automatically</key>
+	<string>Check automatically</string>
+	<key>Check for updates</key>
+	<string>Check for updates</string>
+	<key>Check the address and the internet connection.</key>
+	<string>Check the address and the internet connection.</string>
+	<key>Check the date and time in the settings of the device.</key>
+	<string>Check the date and time in the settings of the device.</string>
+	<key>Checking the file…</key>
+	<string>Checking the file…</string>
+	<key>Checking…</key>
+	<string>Checking…</string>
+	<key>Clear</key>
+	<string>Clear</string>
+	<key>Clear history</key>
+	<string>Clear history</string>
+	<key>Clear history?</key>
+	<string>Clear history?</string>
+	<key>Clear site data</key>
+	<string>Clear site data</string>
+	<key>Clear site data? You will have to sign in to sites again.</key>
+	<string>Clear site data? You will have to sign in to sites again.</string>
+	<key>Close</key>
+	<string>Close</string>
+	<key>Close all</key>
+	<string>Close all</string>
+	<key>Close all tabs?</key>
+	<string>Close all tabs?</string>
+	<key>Close menu</key>
+	<string>Close menu</string>
+	<key>Close tab</key>
+	<string>Close tab</string>
+	<key>Copy</key>
+	<string>Copy</string>
+	<key>Copy link</key>
+	<string>Copy link</string>
+	<key>Copy or send link</key>
+	<string>Copy or send link</string>
+	<key>Current page</key>
+	<string>Current page</string>
+	<key>Dark</key>
+	<string>Dark</string>
+	<key>Dark view</key>
+	<string>Dark view</string>
+	<key>Data</key>
+	<string>Data</string>
+	<key>Delete</key>
+	<string>Delete</string>
+	<key>Delete the file?</key>
+	<string>Delete the file?</string>
+	<key>Desktop version</key>
+	<string>Desktop version</string>
+	<key>Done</key>
+	<string>Done</string>
+	<key>Don’t Allow</key>
+	<string>Don’t Allow</string>
+	<key>Download</key>
+	<string>Download</string>
+	<key>Download file</key>
+	<string>Download file</string>
+	<key>Download the file?</key>
+	<string>Download the file?</string>
+	<key>Downloaded files</key>
+	<string>Downloaded files</string>
+	<key>Downloads</key>
+	<string>Downloads</string>
+	<key>Exit full screen</key>
+	<string>Exit full screen</string>
+	<key>File</key>
+	<string>File</string>
+	<key>Find on page</key>
+	<string>Find on page</string>
+	<key>Forward</key>
+	<string>Forward</string>
+	<key>Frequently visited</key>
+	<string>Frequently visited</string>
+	<key>GitHub asks to wait. Try again in an hour.</key>
+	<string>GitHub asks to wait. Try again in an hour.</string>
+	<key>Hide the bars when scrolling</key>
+	<string>Hide the bars when scrolling</string>
+	<key>History</key>
+	<string>History</string>
+	<key>Home page</key>
+	<string>Home page</string>
+	<key>Installing. The browser will close and open again by itself.</key>
+	<string>Installing. The browser will close and open again by itself.</string>
+	<key>Language</key>
+	<string>Language</string>
+	<key>Language code</key>
+	<string>en</string>
+	<key>Larger text</key>
+	<string>Larger text</string>
+	<key>Later</key>
+	<string>Later</string>
+	<key>Light</key>
+	<string>Light</string>
+	<key>Light view</key>
+	<string>Light view</string>
+	<key>Load images</key>
+	<string>Load images</string>
+	<key>Many sites break without it</key>
+	<string>Many sites break without it</string>
+	<key>Matterhorn is updated to version %@</key>
+	<string>Matterhorn is updated to version %@</string>
+	<key>Menu</key>
+	<string>Menu</string>
+	<key>New private tab</key>
+	<string>New private tab</string>
+	<key>New tab</key>
+	<string>New tab</string>
+	<key>New tabs open only when you tap</key>
+	<string>New tabs open only when you tap</string>
+	<key>Next match</key>
+	<string>Next match</string>
+	<key>No bookmarks yet.</key>
+	<string>No bookmarks yet.</string>
+	<key>No connection</key>
+	<string>No connection</string>
+	<key>No downloaded files</key>
+	<string>No downloaded files</string>
+	<key>No downloads yet. Tap a file on a page or hold a finger on a link.</key>
+	<string>No downloads yet. Tap a file on a page or hold a finger on a link.</string>
+	<key>Not downloaded. Tap to try again.</key>
+	<string>Not downloaded. Tap to try again.</string>
+	<key>Not enough space. The update needs %@ of free space.</key>
+	<string>Not enough space. The update needs %@ of free space.</string>
+	<key>OK</key>
+	<string>OK</string>
+	<key>Off</key>
+	<string>Off</string>
+	<key>On</key>
+	<string>On</string>
+	<key>On all sites except the chosen ones</key>
+	<string>On all sites except the chosen ones</string>
+	<key>Open</key>
+	<string>Open</string>
+	<key>Open address</key>
+	<string>Open address</string>
+	<key>Open image</key>
+	<string>Open image</string>
+	<key>Open in new tab</key>
+	<string>Open in new tab</string>
+	<key>Open the page</key>
+	<string>Open the page</string>
+	<key>Open the page again?</key>
+	<string>Open the page again?</string>
+	<key>Other address</key>
+	<string>Other address</string>
+	<key>Page zoom</key>
+	<string>Page zoom</string>
+	<key>Pages from private tabs are not saved in the history. Sign-ins and cookies are deleted when the last private tab is closed.</key>
+	<string>Pages from private tabs are not saved in the history. Sign-ins and cookies are deleted when the last private tab is closed.</string>
+	<key>Photo library</key>
+	<string>Photo library</string>
+	<key>Previous match</key>
+	<string>Previous match</string>
+	<key>Private</key>
+	<string>Private</string>
+	<key>Private tab</key>
+	<string>Private tab</string>
+	<key>Protection</key>
+	<string>Protection</string>
+	<key>Reader view</key>
+	<string>Reader view</string>
+	<key>Recently closed</key>
+	<string>Recently closed</string>
+	<key>Reload</key>
+	<string>Reload</string>
+	<key>Remove</key>
+	<string>Remove</string>
+	<key>Remove bookmark</key>
+	<string>Remove bookmark</string>
+	<key>Remove the download?</key>
+	<string>Remove the download?</string>
+	<key>Reopen closed tab</key>
+	<string>Reopen closed tab</string>
+	<key>Save</key>
+	<string>Save</string>
+	<key>Save image</key>
+	<string>Save image</string>
+	<key>Search and home page</key>
+	<string>Search and home page</string>
+	<key>Search engine</key>
+	<string>Search engine</string>
+	<key>Search or enter address</key>
+	<string>Search or enter address</string>
+	<key>Search with %@</key>
+	<string>Search with %@</string>
+	<key>Secure connection failed</key>
+	<string>Secure connection failed</string>
+	<key>Selected</key>
+	<string>Selected</string>
+	<key>Send by mail</key>
+	<string>Send by mail</string>
+	<key>Settings</key>
+	<string>Settings</string>
+	<key>Sign-ins, cookies, saved data and cache</key>
+	<string>Sign-ins, cookies, saved data and cache</string>
+	<key>Site not found</key>
+	<string>Site not found</string>
+	<key>Smaller text</key>
+	<string>Smaller text</string>
+	<key>Start</key>
+	<string>Start</string>
+	<key>Start page</key>
+	<string>Start page</string>
+	<key>Stop</key>
+	<string>Stop</string>
+	<key>Switch to open tab</key>
+	<string>Switch to open tab</string>
+	<key>System language</key>
+	<string>System language</string>
+	<key>Tabs</key>
+	<string>Tabs</string>
+	<key>Take photo</key>
+	<string>Take photo</string>
+	<key>Take photo or video</key>
+	<string>Take photo or video</string>
+	<key>The browser closed it to keep working. Your place on the page is saved.</key>
+	<string>The browser closed it to keep working. Your place on the page is saved.</string>
+	<key>The browser closed unexpectedly</key>
+	<string>The browser closed unexpectedly</string>
+	<key>The certificate of the site is out of date. Check the date on the device.</key>
+	<string>The certificate of the site is out of date. Check the date on the device.</string>
+	<key>The connection is not safe</key>
+	<string>The connection is not safe</string>
+	<key>The connection to GitHub is not secure.</key>
+	<string>The connection to GitHub is not secure.</string>
+	<key>The connection was lost. What has been downloaded is kept.</key>
+	<string>The connection was lost. What has been downloaded is kept.</string>
+	<key>The download is %@. The browser will close and open again by itself, your tabs will stay.</key>
+	<string>The download is %@. The browser will close and open again by itself, your tabs will stay.</string>
+	<key>The downloaded file is damaged.</key>
+	<string>The downloaded file is damaged.</string>
+	<key>The file could not be saved. Check the free space.</key>
+	<string>The file could not be saved. Check the free space.</string>
+	<key>The file is larger than 64 MB and cannot be attached.</key>
+	<string>The file is larger than 64 MB and cannot be attached.</string>
+	<key>The file is no longer on GitHub.</key>
+	<string>The file is no longer on GitHub.</string>
+	<key>The file on GitHub does not fit this browser.</key>
+	<string>The file on GitHub does not fit this browser.</string>
+	<key>The history is empty.</key>
+	<string>The history is empty.</string>
+	<key>The image could not be saved</key>
+	<string>The image could not be saved</string>
+	<key>The image is saved to Photos</key>
+	<string>The image is saved to Photos</string>
+	<key>The page did not open</key>
+	<string>The page did not open</string>
+	<key>The page ran out of memory</key>
+	<string>The page ran out of memory</string>
+	<key>The site and the browser could not agree on encryption.</key>
+	<string>The site and the browser could not agree on encryption.</string>
+	<key>The site could not prove that it is real. Someone may be intercepting the connection.</key>
+	<string>The site could not prove that it is real. Someone may be intercepting the connection.</string>
+	<key>The site does not answer or there is no internet.</key>
+	<string>The site does not answer or there is no internet.</string>
+	<key>The site redirects in a circle.</key>
+	<string>The site redirects in a circle.</string>
+	<key>The system did not accept the update.</key>
+	<string>The system did not accept the update.</string>
+	<key>The update did not finish</key>
+	<string>The update did not finish</string>
+	<key>Theme</key>
+	<string>Theme</string>
+	<key>There is no app to open this file</key>
+	<string>There is no app to open this file</string>
+	<key>There is no connection to GitHub.</key>
+	<string>There is no connection to GitHub.</string>
+	<key>This device does not let the browser update itself. The new version can be downloaded from its page.</key>
+	<string>This device does not let the browser update itself. The new version can be downloaded from its page.</string>
+	<key>This is not a site address</key>
+	<string>This is not a site address</string>
+	<key>Try again</key>
+	<string>Try again</string>
+	<key>Turn off to save traffic</key>
+	<string>Turn off to save traffic</string>
+	<key>Update</key>
+	<string>Update</string>
+	<key>Update the browser</key>
+	<string>Update the browser</string>
+	<key>Updates</key>
+	<string>Updates</string>
+	<key>Updating to version %@</key>
+	<string>Updating to version %@</string>
+	<key>Version %@ is available</key>
+	<string>Version %@ is available</string>
+	<key>Version %@, build %@</key>
+	<string>Version %@, build %@</string>
+	<key>Visited pages and recently closed tabs</key>
+	<string>Visited pages and recently closed tabs</string>
+	<key>Websites</key>
+	<string>Websites</string>
+	<key>You have the latest version</key>
+	<string>You have the latest version</string>
+	<key>in progress: %lu</key>
+	<string>in progress: %lu</string>
+</dict>
+</plist>

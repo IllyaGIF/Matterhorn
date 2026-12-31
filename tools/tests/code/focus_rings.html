@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Focus rings after focus from a script</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<button id="first">1</button><button id="second">2</button><input id="field"><input id="box" type="checkbox">
+<script>
+const byId = id => document.getElementById(id);
+const ringed = element => element.matches(":focus-visible");
+
+test(() => {
+    byId("first").focus();
+    assert_true(ringed(byId("first")));
+    byId("second").focus();
+    assert_true(ringed(byId("second")));
+}, "Focus from a script shows a ring while nothing was touched");
+
+test(() => {
+    byId("first").focus({ focusVisible: false });
+    assert_true(byId("first").matches(":focus"));
+    assert_false(ringed(byId("first")));
+    assert_equals(getComputedStyle(byId("first")).outlineStyle, "none");
+    byId("box").focus();
+    assert_true(ringed(byId("box")), "the option holds for one element");
+    byId("field").focus();
+    assert_true(ringed(byId("field")), "a text field always shows a ring");
+    byId("second").focus({ focusVisible: true });
+    assert_true(ringed(byId("second")));
+}, "The focusVisible option decides and a text field always shows a ring");
+</script>

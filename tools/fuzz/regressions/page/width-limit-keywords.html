@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+.row { display: flex; width: 300px; }
+.unit { display: inline-block; width: 40px; height: 10px; }
+</style>
+<div class="row"><div id="flexMinimum" style="flex: 1 1 0; min-width: min-content"><i class="unit"></i></div><div style="flex: none; width: 300px"></div></div>
+<div class="row"><div id="flexMaximum" style="flex: 1 1 0; max-width: max-content"><i class="unit"></i><i class="unit"></i></div></div>
+<div style="width: 300px"><div id="blockMaximum" style="max-width: max-content"><i class="unit"></i><i class="unit"></i></div></div>
+<div style="width: 50px"><div id="blockMinimum" style="min-width: max-content"><i class="unit"></i><i class="unit"></i></div></div>
+<div style="width: 50px"><div id="fitMinimum" style="width: 10px; min-width: fit-content"><i class="unit"></i><i class="unit"></i></div></div>
+<div style="display: grid; width: 300px; grid-template-columns: auto 300px"><div id="gridMinimum" style="min-width: min-content; overflow: hidden"><i class="unit"></i></div><div></div></div>
+<div class="row"><div style="display: contents"><a id="contentsChild"><i class="unit"></i></a></div></div>
+<script>
+const widths = { flexMinimum: 40, flexMaximum: 80, blockMaximum: 80, blockMinimum: 80, fitMinimum: 50, gridMinimum: 40, contentsChild: 40 };
+for (const [id, expected] of Object.entries(widths)) {
+    const actual = document.getElementById(id).getBoundingClientRect().width;
+    if (Math.abs(actual - expected) > 0.1)
+        console.error(`${id}: ${actual} instead of ${expected}`);
+}
+if (getComputedStyle(contentsChild).display !== "block")
+    console.error("a flex item behind display: contents is not a block");
+</script>

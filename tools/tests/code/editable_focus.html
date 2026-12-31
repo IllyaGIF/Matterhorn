@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Focus of editable blocks</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<style>div { height: 30px; margin: 10px }</style>
+<body>
+<div id="host" contenteditable="true"><span id="inner">text</span></div>
+<div id="empty" contenteditable></div>
+<div id="fixed" contenteditable="false">text</div>
+<script>
+const byId = id => document.getElementById(id);
+const press = async (target, host) => {
+    const events = [];
+    const note = event => events.push(event.type + " " + event.target.id);
+    for (const type of ["mousedown", "focusin", "mouseup"])
+        document.addEventListener(type, note);
+    await test_driver.click(target);
+    for (const type of ["mousedown", "focusin", "mouseup"])
+        document.removeEventListener(type, note);
+    assert_equals(document.activeElement, host);
+    return events;
+};
+
+promise_test(async () => {
+    assert_array_equals(await press(byId("empty"), byId("empty")), ["mousedown empty", "focusin empty", "mouseup empty"]);
+}, "A press focuses an editable block between the mouse events");
+
+promise_test(async () => {
+    assert_array_equals(await press(byId("inner"), byId("host")), ["mousedown inner", "focusin host", "mouseup inner"]);
+}, "A press inside an editable block focuses the block");
+
+promise_test(async () => {
+    await press(byId("fixed"), document.body);
+}, "A block that is not editable takes no focus");
+</script>

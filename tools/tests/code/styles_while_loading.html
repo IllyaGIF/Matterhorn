@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styles of elements while the page is loading</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+li { order: 1 }
+li:last-child { order: 2 }
+.box:empty { order: 3 }
+.box:has(.late) { order: 4 }
+.box:has(.late) + p { order: 5 }
+b { font-weight: 700 }
+</style>
+<script>
+const seen = {};
+const order = selector => getComputedStyle(document.querySelector(selector)).order;
+</script>
+<body>
+<ul id="list"><li id="one">one<script>seen.last = order("#one");</script><li id="two">two</ul>
+<script>seen.previous = [order("#one"), order("#two")];</script>
+<div class="box" id="filled"><script>seen.box = order("#filled");</script><i class="late">late</i></div><p id="after"></p>
+<script>seen.filled = [order("#filled"), order("#after")];</script>
+<div class="box" id="empty"></div>
+<b id="bold">bold<script>seen.bold = getComputedStyle(bold).fontWeight;</script><div id="nested">nested</b><i id="outside">outside</i></div>
+<script>seen.nested = getComputedStyle(outside).fontWeight;</script>
+<table id="table"><tr><td><script>seen.table = table.offsetTop;</script><tr><div id="fostered" style="height: 30px"></div></table>
+<script>seen.moved = table.offsetTop - seen.table;</script>
+<script>
+test(() => {
+    assert_equals(seen.last, "2");
+    assert_array_equals(seen.previous, ["1", "2"]);
+}, "An element stops being the last child when the parser adds another one");
+
+test(() => {
+    assert_equals(seen.box, "0");
+    assert_array_equals(seen.filled, ["4", "5"]);
+    assert_equals(order("#empty"), "3");
+}, "An open element matches :has() once its descendant is parsed");
+
+test(() => {
+    assert_equals(seen.bold, "700");
+    assert_equals(seen.nested, "400");
+}, "Elements that the parser rearranges get their styles again");
+
+test(() => {
+    assert_equals(seen.moved, 30);
+}, "Content placed before an open table moves the table");
+</script>

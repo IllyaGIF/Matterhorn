@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Listeners that belong to a removed window</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const frame = () => {
+    const element = document.body.appendChild(document.createElement("iframe"));
+    return { element, inner: element.contentWindow };
+};
+const evaluate = (inner, code) => inner.eval(code);
+const count = { value: 0 };
+const add = () => { ++count.value; };
+
+test(() => {
+    const { element, inner } = frame();
+    inner.add = add;
+    const callbacks = {
+        plain: evaluate(inner, "(() => add())"),
+        bound: evaluate(inner, "(function () { add(); }).bind(null)"),
+        async: evaluate(inner, "(async () => add())"),
+        object: evaluate(inner, "({ handleEvent() { add(); } })"),
+        instance: evaluate(inner, "new (class { handleEvent() { add(); } })"),
+    };
+    for (const callback of Object.values(callbacks)) {
+        const target = new EventTarget();
+        target.addEventListener("note", callback);
+        count.value = 0;
+        target.dispatchEvent(new Event("note"));
+        assert_equals(count.value, 1);
+    }
+    element.remove();
+    for (const [name, callback] of Object.entries(callbacks)) {
+        for (const target of [new EventTarget(), document.createElement("p"), window]) {
+            target.addEventListener("note", callback);
+            count.value = 0;
+            target.dispatchEvent(new Event("note"));
+            target.removeEventListener("note", callback);
+            assert_equals(count.value, 0, name);
+        }
+    }
+}, "Callbacks of a removed window are not called");
+
+test(() => {
+    frame().element.remove();
+    const callbacks = [add, add.bind(null), async () => add(), { handleEvent: add }, new (class { handleEvent() { add(); } }), new Proxy(add, {}), new Proxy({ handleEvent: add }, {})];
+    for (const callback of callbacks) {
+        const target = document.createElement("p");
+        target.addEventListener("note", callback);
+        count.value = 0;
+        target.dispatchEvent(new Event("note"));
+        target.dispatchEvent(new Event("note"));
+        assert_equals(count.value, 2);
+    }
+    const other = frame();
+    other.inner.add = add;
+    const target = document.createElement("p");
+    target.onclick = evaluate(other.inner, "(() => add())");
+    count.value = 0;
+    target.click();
+    assert_equals(count.value, 1);
+    other.element.remove();
+    target.click();
+    assert_equals(count.value, 1);
+}, "Callbacks of the windows that stay are called after another window is removed");
+
+test(() => {
+    const { element, inner } = frame();
+    inner.add = add;
+    const target = document.createElement("p"), order = [];
+    target.addEventListener("note", () => { order.push("first"); element.remove(); });
+    target.addEventListener("note", evaluate(inner, "(() => add())"));
+    target.addEventListener("note", () => order.push("last"));
+    count.value = 0;
+    target.dispatchEvent(new Event("note"));
+    assert_equals(count.value, 0);
+    assert_array_equals(order, ["first", "last"]);
+}, "Removing the window of a callback during the dispatch skips only that callback");
+
+test(() => {
+    const { element, inner } = frame();
+    const box = inner.document.body.appendChild(inner.document.createElement("input"));
+    box.type = "checkbox";
+    box.addEventListener("click", add);
+    element.remove();
+    count.value = 0;
+    const event = new Event("note", { bubbles: true, cancelable: true });
+    assert_true(box.dispatchEvent(event));
+    assert_true(event.target === box && event.currentTarget === null && event.eventPhase === 0);
+    box.click();
+    assert_equals(count.value, 0);
+}, "An event sent inside a removed window finishes without calling anything");
+</script>

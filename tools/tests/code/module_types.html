@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Modules that hold data and styles</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const address = (t, source, type) => {
+    const url = URL.createObjectURL(new Blob([source], { type }));
+    t.add_cleanup(() => URL.revokeObjectURL(url));
+    return url;
+};
+
+promise_test(async t => {
+    const url = address(t, '{ "list": [1, 2, 3] }', "application/json");
+    const first = await import(url, { with: { type: "json" } });
+    assert_array_equals(first.default.list, [1, 2, 3]);
+    assert_array_equals(Object.keys(first), ["default"]);
+    const second = await import(url, { with: { type: "json" } });
+    assert_equals(second.default, first.default);
+}, "Data is parsed once and becomes the default export");
+
+promise_test(async t => {
+    const data = address(t, '"value"', "text/json");
+    const script = address(t, `import text from ${JSON.stringify(data)} with { type: "json" }; export default text + "!";`, "text/javascript");
+    assert_equals((await import(script)).default, "value!");
+}, "A script module imports data");
+
+promise_test(async t => {
+    const url = address(t, "#box { color: rgb(1, 2, 3) }", "text/css");
+    const { default: sheet } = await import(url, { with: { type: "css" } });
+    assert_true(sheet instanceof CSSStyleSheet);
+    assert_equals(sheet.cssRules.length, 1);
+}, "A style sheet becomes an object");
+
+promise_test(async t => {
+    await promise_rejects_js(t, TypeError, import(address(t, "{}", "application/json")));
+    await promise_rejects_js(t, TypeError, import(address(t, "{}", "text/plain"), { with: { type: "json" } }));
+    await promise_rejects_js(t, SyntaxError, import(address(t, "{", "application/json"), { with: { type: "json" } }));
+    await promise_rejects_js(t, TypeError, import(address(t, "", "text/javascript"), { with: { type: "unknown" } }));
+}, "Wrong types and broken data are refused");
+
+promise_test(async t => {
+    const data = address(t, "[7]", "application/json");
+    const source = `import list from ${JSON.stringify(data)} with { type: "json" }; postMessage(list[0]);`;
+    const worker = new Worker(address(t, source, "text/javascript"), { type: "module" });
+    t.add_cleanup(() => worker.terminate());
+    assert_equals(await new Promise((resolve, reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = event => reject(new Error(event.message));
+    }), 7);
+}, "A worker imports data");
+</script>

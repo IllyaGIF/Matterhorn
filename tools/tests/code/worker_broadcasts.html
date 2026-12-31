@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Broadcast channels inside workers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+let serial = 0;
+const channel = t => {
+    const opened = new BroadcastChannel(`worker-broadcasts-${++serial}`);
+    t.add_cleanup(() => opened.close());
+    return opened;
+};
+const worker = (t, body, name) => {
+    const started = new Worker(URL.createObjectURL(new Blob([`const name = ${JSON.stringify(name)};\n(${body})()`], { type: "text/javascript" })));
+    t.add_cleanup(() => started.terminate());
+    return started;
+};
+const next = (target, type = "message") => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+promise_test(async t => {
+    const page = channel(t);
+    const started = worker(t, () => {
+        const inside = new BroadcastChannel(name);
+        inside.onmessage = event => inside.postMessage({ echo: event.data, origin: event.origin, trusted: event.isTrusted, name: inside.name, kind: `${event.target}` });
+        postMessage("ready");
+    }, page.name);
+    await next(started);
+    page.postMessage({ list: [1, 2, 3], when: new Date(5), bytes: new Uint8Array([7, 8]) });
+    const { data, origin } = await next(page);
+    assert_array_equals(data.echo.list, [1, 2, 3]);
+    assert_equals(data.echo.when.getTime(), 5);
+    assert_array_equals(data.echo.bytes, [7, 8]);
+    assert_equals(data.origin, location.origin);
+    assert_equals(origin, location.origin);
+    assert_true(data.trusted);
+    assert_equals(data.name, page.name);
+    assert_equals(data.kind, "[object BroadcastChannel]");
+}, "The page and a worker exchange messages");
+promise_test(async t => {
+    const page = channel(t), seen = [];
+    const done = new Promise(resolve => page.onmessage = event => event.data === "end" ? resolve() : seen.push(event.data));
+    const reader = worker(t, () => {
+        const inside = new BroadcastChannel(name);
+        inside.onmessage = event => event.data === "end" ? undefined : postMessage(event.data);
+        postMessage("ready");
+    }, page.name);
+    await next(reader);
+    const forwarded = [];
+    const all = new Promise(resolve => reader.onmessage = event => forwarded.push(event.data) === 3 && resolve());
+    worker(t, () => {
+        const first = new BroadcastChannel(name), second = new BroadcastChannel(name);
+        second.onmessage = event => { if (event.data === 3) { second.close(); first.postMessage("end"); } };
+        first.onmessage = () => { throw new Error("A channel received its own message"); };
+        for (const value of [1, 2, 3])
+            first.postMessage(value);
+    }, page.name);
+    await Promise.all([done, all]);
+    assert_array_equals(seen, [1, 2, 3]);
+    assert_array_equals(forwarded, [1, 2, 3]);
+}, "Workers talk to each other, in order, and a channel does not hear itself");
+promise_test(async t => {
+    const page = channel(t);
+    const started = worker(t, () => {
+        const results = [];
+        const attempt = callback => {
+            try {
+                callback();
+                results.push("ok");
+            } catch (error) {
+                results.push(error.name);
+            }
+        };
+        const inside = new BroadcastChannel(name);
+        attempt(() => new BroadcastChannel());
+        attempt(() => inside.postMessage());
+        attempt(() => inside.postMessage(() => {}));
+        inside.close();
+        inside.close();
+        attempt(() => inside.postMessage(1));
+        attempt(() => BroadcastChannel.prototype.postMessage.call({}, 1));
+        postMessage(results);
+    }, page.name);
+    assert_array_equals((await next(started)).data, ["TypeError", "TypeError", "DataCloneError", "InvalidStateError", "TypeError"]);
+}, "Errors");
+promise_test(async t => {
+    const page = channel(t), heard = [];
+    page.addEventListener("message", event => heard.push(event.data));
+    for (let round = 0; round < 300; round += 30) {
+        const started = await Promise.all(Array.from({ length: 5 }, async () => {
+            const one = worker(t, () => {
+                for (let index = 0; index < 6; ++index)
+                    new BroadcastChannel(name).onmessage = () => {};
+                postMessage("ready");
+                close();
+            }, page.name);
+            await next(one);
+            return one;
+        }));
+        page.postMessage("ping");
+        await new Promise(resolve => t.step_timeout(resolve, 30));
+        started.forEach(one => one.terminate());
+    }
+    const extra = new BroadcastChannel(page.name);
+    t.add_cleanup(() => extra.close());
+    extra.postMessage("still open");
+    await next(page);
+    assert_array_equals(heard, ["still open"]);
+}, "Channels of finished workers are released");
+</script>

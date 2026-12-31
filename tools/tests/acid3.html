@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Acid3</title>
+<iframe src="/acid/acid3/test.html" width="800" height="600"></iframe>
+<script>
+const frame = document.querySelector("iframe");
+let previous = "";
+const report = () => {
+    const text = frame.contentDocument.getElementById("score")?.textContent;
+    if (!text || text !== previous) {
+        previous = text;
+        setTimeout(report, 2500);
+        return;
+    }
+    console.log("MH-SCORE " + JSON.stringify([location.href, { score: Number(text), maximum: 100, log: frame.contentWindow.log }]));
+};
+frame.onload = () => setTimeout(report, 2500);
+</script>

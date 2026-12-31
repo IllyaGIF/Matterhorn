@@ -1,0 +1,192 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Created elements and their first listeners</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const describe = element => [element.localName, element.tagName, element.namespaceURI, element.prefix, Object.prototype.toString.call(element),
+    element.ownerDocument === document, element.parentNode, element.attributes.length, element.outerHTML].map(String).join("|");
+const names = ["div", "DIV", "input", "a", "template", "details", "video", "form", "select", "option", "svg", "math", "image", "foreignObject",
+    "font", "unknown", "x_y", "x-element", "привіт", "tr", "script", "style", "canvas", "slot", "summary"];
+
+test(() => {
+    for (const name of names) {
+        const first = describe(document.createElement(name));
+        assert_equals(first.split("|")[2], "http://www.w3.org/1999/xhtml", name);
+        assert_equals(first.split("|")[0], name.replace(/[A-Z]/g, letter => letter.toLowerCase()), name);
+        for (let round = 0; round < 3; ++round)
+            assert_equals(describe(document.createElement(name)), first, name);
+    }
+    assert_true(document.createElement("template").content instanceof DocumentFragment);
+    assert_throws_dom("InvalidCharacterError", () => document.createElement(""));
+    assert_throws_dom("InvalidCharacterError", () => document.createElement("a b"));
+}, "Every creation of a name gives the same element");
+
+test(() => {
+    const html = document.implementation.createHTMLDocument(), xml = document.implementation.createDocument(null, "root");
+    for (const name of ["div", "DIV", "input"]) {
+        document.createElement(name);
+        assert_equals(html.createElement(name).ownerDocument, html);
+        assert_equals(html.createElement(name).localName, name.toLowerCase());
+        assert_equals(xml.createElement(name).localName, name);
+        assert_equals(xml.createElement(name).namespaceURI, null);
+    }
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const inner = frame.contentDocument.createElement("div");
+    assert_equals(inner.ownerDocument, frame.contentDocument);
+    assert_true(inner instanceof frame.contentWindow.HTMLDivElement);
+    frame.remove();
+}, "Other documents keep their own elements");
+
+test(() => {
+    document.createElement("section");
+    customElements.define("later-element", class extends HTMLElement {});
+    customElements.define("later-section", class extends HTMLElement {}, { extends: "section" });
+    assert_equals(document.createElement("section").constructor, HTMLElement);
+    assert_equals(document.createElement("section", { is: "later-section" }).constructor, customElements.get("later-section"));
+    assert_equals(document.createElement("later-element").constructor, customElements.get("later-element"));
+}, "Custom elements are found after ordinary ones");
+
+test(() => {
+    const calls = [];
+    window.note = name => calls.push(name);
+    for (let round = 0; round < 3; ++round) {
+        for (const write of [
+            element => element.setAttribute("onclick", "note('attribute')"),
+            element => element.setAttribute("ONCLICK", "note('attribute')"),
+            element => { element.innerHTML = ""; element.setAttribute("title", "x"); element.setAttribute("onclick", "note('attribute')"); },
+        ]) {
+            const element = document.createElement("div");
+            write(element);
+            element.addEventListener("click", () => note("listener"));
+            element.click();
+            assert_equals(calls.splice(0).join(), "attribute,listener");
+            element.onclick = () => note("property");
+            element.click();
+            assert_equals(calls.splice(0).join(), "property,listener");
+        }
+        const element = document.createElement("div");
+        element.setAttribute("onfocus", "note('focus')");
+        element.setAttributeNS("urn:example", "x:onclick", "note('foreign')");
+        element.addEventListener("click", () => note("listener"));
+        element.setAttribute("onclick", "note('attribute')");
+        element.click();
+        assert_equals(calls.splice(0).join(), "listener,attribute");
+    }
+}, "A handler attribute keeps its place among the listeners");
+
+test(() => {
+    const calls = [];
+    for (const options of [undefined, false, true, null, {}, { capture: true }, { once: true }, () => {}]) {
+        const host = document.createElement("div"), target = host.appendChild(document.createElement("b"));
+        const listener = event => calls.push(event.currentTarget === host ? "host" : "target");
+        host.addEventListener("click", listener, options);
+        target.addEventListener("click", listener, options);
+        host.addEventListener("click", listener, options);
+        target.click();
+        target.click();
+        const capture = options === true || !!options?.capture, once = !!options?.once;
+        const order = capture ? "host,target" : "target,host";
+        assert_equals(calls.splice(0).join(), once ? order : `${order},${order}`);
+        host.removeEventListener("click", listener, options);
+        target.removeEventListener("click", listener, options);
+        target.click();
+        assert_equals(calls.splice(0).join(), "");
+    }
+}, "Listeners with every form of options");
+
+test(() => {
+    const calls = [];
+    for (const type of ["animationend", "webkitAnimationEnd", "transitionend", "webkitTransitionEnd", "load", "error"]) {
+        for (let round = 0; round < 3; ++round) {
+            const element = document.createElement("div");
+            element.addEventListener(type, event => calls.push(event.type));
+            element.dispatchEvent(new Event(type));
+            assert_equals(calls.splice(0).join(), type);
+        }
+    }
+    for (let index = 0; index < 600; ++index) {
+        const element = document.createElement("div");
+        element.addEventListener("type" + index, event => calls.push(event.type));
+        element.dispatchEvent(new Event("type" + index));
+        assert_equals(calls.splice(0).join(), "type" + index);
+    }
+}, "Event types of every kind reach their listeners");
+
+promise_test(async () => {
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "@keyframes fade { to { opacity: 0 } } .fade { animation: fade 10ms }";
+    for (const [type, capture] of [["animationend", false], ["animationend", true], ["webkitAnimationEnd", false]]) {
+        const element = document.body.appendChild(document.createElement("div"));
+        const ended = new Promise(resolve => (capture ? document.body : element).addEventListener(type, resolve, capture));
+        element.className = "fade";
+        assert_equals((await ended).target, element);
+        element.remove();
+    }
+    style.remove();
+}, "Events of the browser find listeners added later");
+</script>
+<script>
+test(() => {
+    const calls = [];
+    const targets = {
+        frozen: Object.freeze(document.createElement("div")),
+        sealed: Object.seal(document.createElement("div")),
+        text: document.createTextNode("x"),
+        fragment: document.createDocumentFragment(),
+        plain: new EventTarget(),
+        derived: Object.freeze(new class extends EventTarget {}),
+        signal: new AbortController().signal,
+        window,
+    };
+    for (const [name, target] of Object.entries(targets)) {
+        const listener = event => calls.push(event.currentTarget === target);
+        target.addEventListener("note", listener);
+        target.dispatchEvent(new Event("note"));
+        target.removeEventListener("note", listener);
+        target.dispatchEvent(new Event("note"));
+        assert_array_equals(calls.splice(0), [true], name);
+    }
+    targets.frozen.onclick = () => calls.push("frozen");
+    targets.frozen.click();
+    targets.frozen.onclick = null;
+    targets.frozen.click();
+    assert_array_equals(calls.splice(0), ["frozen"]);
+}, "Frozen and sealed targets take listeners");
+
+test(() => {
+    const element = document.createElement("div");
+    const before = Reflect.ownKeys(element).length;
+    element.addEventListener("click", () => {});
+    element.onclick = () => {};
+    assert_equals(Reflect.ownKeys(element).length, before);
+    assert_equals(Object.getOwnPropertySymbols(element).length, 0);
+    assert_equals(Object.keys(Object.assign({}, element)).length, 0);
+    const seen = [];
+    const proxy = new Proxy(element, { get(target, key) { seen.push(key); return Reflect.get(target, key); }, set() { seen.push("set"); return true; }, defineProperty() { seen.push("define"); return true; } });
+    try { proxy.addEventListener("click", () => {}); } catch {}
+    assert_true(seen.length === 1 && seen[0] === "addEventListener");
+    const child = Object.create(element);
+    try { EventTarget.prototype.addEventListener.call(child, "note", () => seen.push("child")); } catch {}
+    element.dispatchEvent(new Event("note"));
+    assert_equals(seen.length, 1);
+}, "Listeners leave no trace on the element");
+
+test(() => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const calls = [], element = document.createElement("div");
+    element.addEventListener("click", () => calls.push("moved"));
+    element.onclick = () => calls.push("handler");
+    frame.contentDocument.body.append(element);
+    element.click();
+    document.body.append(element);
+    element.click();
+    assert_array_equals(calls, ["moved", "handler", "moved", "handler"]);
+    frame.contentWindow.addEventListener("note", () => calls.push("window"));
+    frame.contentWindow.dispatchEvent(new Event("note"));
+    assert_equals(calls.pop(), "window");
+    element.remove();
+    frame.remove();
+}, "Listeners move with an element between documents");
+</script>

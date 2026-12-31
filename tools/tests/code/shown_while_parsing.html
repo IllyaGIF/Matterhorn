@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A page is shown while it is still being parsed</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<link rel="stylesheet" href="resources/early_load.py?token=1&kind=style&wait=0.4&code=%23text%7Bwidth:123px%7D">
+<body>
+<div id="text">A paragraph that is long enough to be worth showing before the rest of the page has arrived. It goes on for a while, because a page with only a few words in it is usually an empty frame that a script is about to fill, and showing that would only replace the previous page with a blank one.</div>
+<script>
+const seen = [];
+const started = performance.now();
+new IntersectionObserver((entries) => seen.push({ time: performance.now(), width: entries[0].boundingClientRect.width, state: document.readyState, tail: Boolean(document.getElementById("tail")) })).observe(document.getElementById("text"));
+location.hash = "text";
+</script>
+<script src="resources/early_load.py?token=1&kind=script&wait=2"></script>
+<script>
+const resumed = performance.now();
+const before = seen.slice();
+</script>
+<div id="tail">tail</div>
+<script>
+test(() => {
+    assert_greater_than(resumed - started, 1000);
+    assert_equals(before.length, 1);
+    assert_equals(before[0].state, "loading");
+    assert_false(before[0].tail);
+}, "Parsed text is laid out and shown while a script holds the parser");
+
+test(() => {
+    assert_equals(seen[0].width, 123);
+}, "Text is not shown before the style sheets above it");
+
+test(() => {
+    assert_equals(location.hash, "#text");
+    assert_not_equals(document.getElementById("tail"), null);
+}, "Moving to a fragment while the page is arriving does not cut it off");
+
+async_test((t) => {
+    addEventListener("load", t.step_func_done(() => {
+        assert_equals(document.readyState, "complete");
+        assert_equals(document.getElementById("tail").getBoundingClientRect().height > 0, true);
+    }));
+}, "The rest of the page follows and the load event fires");
+
+promise_test(async (t) => {
+    const body = (rest) => "<!doctype html><body><p>" + "word ".repeat(80) + "</p>" + rest;
+    const address = (html) => "resources/early_load.py?token=1&kind=page&body=" + encodeURIComponent(html);
+    const opened = window.open(address(body("<script>addEventListener('load', () => opener.postMessage('replaced', '*'))<\/script><script src='early_load.py?token=1&kind=script&wait=3'><\/script><i id=end></i>")));
+    t.add_cleanup(() => opened.close());
+    await new Promise((resolve) => t.step_timeout(resolve, 1200));
+    assert_equals(opened.document.readyState, "loading");
+    const answer = new Promise((resolve) => addEventListener("message", (event) => resolve(event.data), { once: true }));
+    opened.location.href = address(body("<script>opener.postMessage('second', '*')<\/script>"));
+    assert_equals(await answer, "second");
+}, "A page that is still arriving can be left for another one");
+
+promise_test(async (t) => {
+    const answer = new Promise((resolve) => addEventListener("message", (event) => resolve(event.data), { once: true }));
+    const opened = window.open("resources/arriving_page.html?pipe=trickle(1543:d4)");
+    t.add_cleanup(() => opened.close());
+    assert_equals(await answer, "loaded");
+}, "A page left for an answer without a document still finishes loading");
+
+promise_test(async (t) => {
+    const answer = new Promise((resolve) => addEventListener("message", (event) => resolve(event.data), { once: true }));
+    const opened = window.open("resources/arriving_styles.html?pipe=trickle(1831:d3)");
+    t.add_cleanup(() => opened.close());
+    assert_object_equals(await answer, { width: 123, state: "loading" });
+    while (opened.document.readyState !== "complete")
+        await new Promise((resolve) => t.step_timeout(resolve, 100));
+    const style = opened.getComputedStyle(opened.document.getElementById("text"));
+    assert_equals(style.height, "45px");
+    assert_equals(style.color, "rgb(0, 128, 0)");
+}, "Text that arrives after its styles is never laid out without them");
+
+promise_test(async (t) => {
+    const html = "<!doctype html><body><p>" + "word ".repeat(80) + "</p><script>setTimeout(() => { stop(); setTimeout(() => opener.postMessage(document.readyState, '*'), 300) }, 600)<\/script><script src='early_load.py?token=1&kind=script&wait=3'><\/script><i id=end></i>";
+    const answer = new Promise((resolve) => addEventListener("message", (event) => resolve(event.data), { once: true }));
+    const opened = window.open("resources/early_load.py?token=1&kind=page&body=" + encodeURIComponent(html));
+    t.add_cleanup(() => opened.close());
+    assert_equals(await answer, "complete");
+}, "A page can be stopped while it is shown and still arriving");
+</script>

@@ -1,0 +1,15 @@
+--- !tapi-tbd-v3
+archs:           [ armv6 ]
+uuids:           [  ]
+platform:        ios
+install-name:    /usr/lib/libxml2.2.dylib
+current-version: 9.16
+compatibility-version: 9
+objc-constraint: none
+exports:
+  - archs:           [ armv6 ]
+    symbols:         [ _xmlCtxtGetLastError, _xmlCtxtReadMemory, _xmlDocGetRootElement,
+                       _xmlFree, _xmlFreeDoc, _xmlFreeParserCtxt, _xmlInitParser,
+                       _xmlNewParserCtxt, _xmlNodeListGetString, _xmlSAX2GetEntity,
+                       _xmlSAX2GetParameterEntity, _xmlValidateName ]
+...

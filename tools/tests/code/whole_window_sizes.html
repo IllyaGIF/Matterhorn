@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Window and screen sizes are whole numbers</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<iframe id="frame" srcdoc="<!doctype html>" style="width:200.4px;height:100.7px;border:0"></iframe>
+<script>
+async_test(test => {
+    addEventListener("load", test.step_func_done(() => {
+        const inside = frame.contentWindow;
+        for (const name of ["innerWidth", "innerHeight", "outerWidth", "outerHeight"])
+            assert_true(Number.isInteger(inside[name]), `${name} is ${inside[name]}`);
+        for (const name of ["width", "height", "availWidth", "availHeight"])
+            assert_true(Number.isInteger(screen[name]), `screen.${name} is ${screen[name]}`);
+        assert_equals(inside.innerWidth, 200);
+    }));
+}, "A frame of a fractional size reports whole sizes");
+</script>

@@ -1,0 +1,9 @@
+<!doctype html><title>start</title><script>
+const memory=new WebAssembly.Memory({initial:1,maximum:3,shared:true});
+const before=memory.buffer, old=new Uint8Array(before);
+old[5]=7;
+const previous=memory.grow(1);
+const after=memory.buffer, fresh=new Uint8Array(after);
+fresh[6]=9;
+fetch('/result?'+location.pathname+encodeURIComponent([previous,before!==after,before.byteLength,after.byteLength,old[6],fresh[5]].join(' | ')));
+</script>
