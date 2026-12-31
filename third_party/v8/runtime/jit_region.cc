@@ -22,6 +22,7 @@ bool permanentAccess;
 bool used[kUnits];
 
 constexpr int kFullAccess = PROT_READ | PROT_WRITE | PROT_EXEC;
+constexpr int kMapJit = 0x800;
 
 bool isExecutable(void* address) {
   vm_address_t start = reinterpret_cast<vm_address_t>(address);
@@ -41,8 +42,8 @@ bool isExecutable(void* address) {
   return start <= reinterpret_cast<vm_address_t>(address) && (info.protection & kFullAccess) == kFullAccess;
 }
 
-void* mapPermanentAccess(size_t size) {
-  void* p = mmap(nullptr, size, kFullAccess, MAP_PRIVATE | MAP_ANON, -1, 0);
+void* mapPermanentAccess(size_t size, int flags) {
+  void* p = mmap(nullptr, size, kFullAccess, MAP_PRIVATE | MAP_ANON | flags, -1, 0);
   if (p == MAP_FAILED) return p;
   if (isExecutable(p)) {
     permanentAccess = true;
@@ -52,12 +53,19 @@ void* mapPermanentAccess(size_t size) {
   return MAP_FAILED;
 }
 
+void* mapRegion(size_t size) {
+#if defined(__LP64__)
+  void* p = mapPermanentAccess(size, kMapJit);
+#else
+  void* p = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANON | kMapJit, -1, 0);
+#endif
+  return p != MAP_FAILED ? p : mapPermanentAccess(size, 0);
+}
+
 void reserveRegion() {
   if (reserved) return;
   reserved = true;
-  const size_t size = (kUnits + 1) * kUnit;
-  void* p = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANON | 0x800, -1, 0);
-  if (p == MAP_FAILED) p = mapPermanentAccess(size);
+  void* p = mapRegion((kUnits + 1) * kUnit);
   if (p != MAP_FAILED) region = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(p) + kUnit - 1) & ~(kUnit - 1));
 }
 }

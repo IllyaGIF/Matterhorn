@@ -16,6 +16,7 @@ The math functions come from the LLVM libc in `third_party/llvm`. Temporal, ICU 
 |---|---|
 | `src/base/cpu/cpu-arm.cc` | Processor features of armv7 iOS devices |
 | `src/base/page-allocator.cc`, `src/base/platform/platform-posix.cc` | Generated code lives in one reserved region. On 32-bit iOS all heap pages follow one random start chosen per process: pages scattered at random leave no room for the 8 MB regions of `malloc`. Darwin gives pages back before it forbids access to them: afterwards iOS 5 refuses and keeps them occupied |
+| `src/heap/code-range.cc` | Script engines of workers reserve as much of the code region as they ask for: with 64 MB each the third one found no place on arm64 |
 | `src/base/platform/platform-darwin.cc`, `src/codegen/arm/constants-arm.h`, `src/codegen/arm/cpu-arm.cc`, `src/heap/base/asm/arm/push_registers_asm.cc`, `src/libsampler/sampler.cc` | 32-bit ARM on iOS |
 | `src/codegen/arm/macro-assembler-arm.cc`, `src/codegen/arm/constants-arm.h`, `src/regexp/arm/regexp-macro-assembler-arm.cc` | Keeps r9 across C++ calls |
 | `src/compiler/backend/arm/instruction-selector-arm.cc`, `src/compiler/backend/arm/code-generator-arm.cc` | Shifted index inside the address of a load, small integers as immediate operands, return with one `pop` |
